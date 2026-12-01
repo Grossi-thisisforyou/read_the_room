@@ -1,0 +1,310 @@
+diff --git a/infinite_jest/pi/showengine/__pycache__/__init__.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/__init__.cpython-313.pyc
+new file mode 100644
+index 0000000..e904f86
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/__init__.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/app.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/app.cpython-313.pyc
+new file mode 100644
+index 0000000..4da6fed
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/app.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/config.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/config.cpython-313.pyc
+new file mode 100644
+index 0000000..b784cf9
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/config.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/cover.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/cover.cpython-313.pyc
+new file mode 100644
+index 0000000..801214d
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/cover.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/director.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/director.cpython-313.pyc
+new file mode 100644
+index 0000000..3bdb969
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/director.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/duet.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/duet.cpython-313.pyc
+new file mode 100644
+index 0000000..723d393
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/duet.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/engine.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/engine.cpython-313.pyc
+new file mode 100644
+index 0000000..6e9bed8
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/engine.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/fallback_profile.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/fallback_profile.cpython-313.pyc
+new file mode 100644
+index 0000000..8145d4d
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/fallback_profile.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/frames.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/frames.cpython-313.pyc
+new file mode 100644
+index 0000000..f41735a
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/frames.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/hear.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/hear.cpython-313.pyc
+new file mode 100644
+index 0000000..7313f6c
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/hear.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/hub.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/hub.cpython-313.pyc
+new file mode 100644
+index 0000000..5ae1329
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/hub.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/mood.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/mood.cpython-313.pyc
+new file mode 100644
+index 0000000..b894a6c
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/mood.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/plugins.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/plugins.cpython-313.pyc
+new file mode 100644
+index 0000000..a829bab
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/plugins.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/presence.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/presence.cpython-313.pyc
+new file mode 100644
+index 0000000..7b6be96
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/presence.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/protocol.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/protocol.cpython-313.pyc
+new file mode 100644
+index 0000000..9aa0b9c
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/protocol.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/room.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/room.cpython-313.pyc
+new file mode 100644
+index 0000000..0552a28
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/room.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/rooms_layer.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/rooms_layer.cpython-313.pyc
+new file mode 100644
+index 0000000..4dc9582
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/rooms_layer.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/sdnotify.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/sdnotify.cpython-313.pyc
+new file mode 100644
+index 0000000..526ff57
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/sdnotify.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/second_screen.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/second_screen.cpython-313.pyc
+new file mode 100644
+index 0000000..7a84ad6
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/second_screen.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/talk.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/talk.cpython-313.pyc
+new file mode 100644
+index 0000000..8e8d4d0
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/talk.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/tilt.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/tilt.cpython-313.pyc
+new file mode 100644
+index 0000000..abf2086
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/tilt.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/visit.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/visit.cpython-313.pyc
+new file mode 100644
+index 0000000..087e9a2
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/visit.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/__pycache__/voice.cpython-313.pyc b/infinite_jest/pi/showengine/__pycache__/voice.cpython-313.pyc
+new file mode 100644
+index 0000000..9061940
+Binary files /dev/null and b/infinite_jest/pi/showengine/__pycache__/voice.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/duet.py b/infinite_jest/pi/showengine/duet.py
+index 135ea6b..6736a98 100644
+--- a/infinite_jest/pi/showengine/duet.py
++++ b/infinite_jest/pi/showengine/duet.py
+@@ -575,6 +575,9 @@ class Duet:
+         w = m["warm"] - self.day_mood["warm"]                    # the colour of the wall follows the body
+         base = self.day_mood["tint"]
+         m["tint"] = (base[0] + 0.1 * w, base[1], base[2] - 0.1 * w)
++        wt = self._rooms_layer.wish_tint(self.wish) if getattr(self, "wish", None) is not None else None
++        if wt is not None:                       # what they shared colours the morphing too
++            m["tint"] = tuple(c * (1 - 0.35) + c * t * 0.35 for c, t in zip(m["tint"], wt))
+         self.glitch.rate = float(m["glitch"])
+ 
+     def recognised(self, guest_id: Any = None) -> None:
+@@ -1324,6 +1327,19 @@ class Duet:
+         if self._fb is None or self._fb.get_size() != (w, h):
+             self._fb = pygame.Surface((w, h))
+             self._fb.fill((0, 0, 0))
++        for L, la in self.material.room_layers():           # the held rooms, each on its own slow path
++            if la <= 0.01:
++                continue
++            rw, rh = int(sw * 1.14), int(sh * 1.14)
++            if L["surf"] is None or L["size"] != (rw, rh):     # scaled and tinted once, then only moved
++                f = np.clip(L["img"].astype(np.float32) * np.array(L["tint"], np.float32), 0, 255).astype(np.uint8)
++                L["surf"] = pygame.transform.smoothscale(pygame.surfarray.make_surface(f.swapaxes(0, 1)), (rw, rh))
++                L["size"] = (rw, rh)
++            prog = min(1.0, (time.monotonic() - L["t0"]) / L["dur"])
++            dx = int((rw - sw) / 2 * (1 + 0.9 * L["pan"][0] * (2 * prog - 1)))
++            dy = int((rh - sh) / 2 * (1 + 0.9 * L["pan"][1] * (2 * prog - 1)))
++            L["surf"].set_alpha(int(255 * la))
++            big.blit(L["surf"], (-dx, -dy))
+         a = self.material.alpha()
+         if a > 0.0:
+             kind, m = self.material.frame()
+@@ -1333,17 +1349,9 @@ class Duet:
+                     g = f.mean(axis=2, keepdims=True)
+                     f = (g * 0.5 + f * 0.5) * np.array([1.05, 0.96, 0.86], np.float32)
+                 ms = pygame.surfarray.make_surface(np.clip(f, 0, 255).astype(np.uint8).swapaxes(0, 1))
+-                if kind == "room":                            # big and slow: it drifts in, a little closer
+-                    mt = self.material
+-                    z = 1.0 + 0.12 * min(1.0, (time.monotonic() - mt.t0) / max(1.0, mt.dur))
+-                    rw, rh = int(sw * z), int(sh * z)
+-                    ms = pygame.transform.smoothscale(ms, (rw, rh))
+-                    ms.set_alpha(int(255 * a * 0.82))
+-                    big.blit(ms, (-(rw - sw) // 2, -(rh - sh) // 2))
+-                else:
+-                    ms = pygame.transform.smoothscale(ms, (sw, sh))
+-                    ms.set_alpha(int(255 * a * (0.85 if kind == "footage" else 0.7)))
+-                    big.blit(ms, (0, 0))
++                ms = pygame.transform.smoothscale(ms, (sw, sh))
++                ms.set_alpha(int(255 * a * (0.85 if kind == "footage" else 0.7)))
++                big.blit(ms, (0, 0))
+         big.set_alpha(int(255 * (0.35 + 0.4 * self.wake)))     # trails: the old dream lingers
+         self._fb.blit(big, (-ox, -oy))
+         surf.blit(self._fb, (0, 0))
+@@ -1783,6 +1791,11 @@ class Material:
+         self.rooms = None            # rooms_layer.RoomLibrary: the dreamt rooms
+         self.wish = None             # rooms_layer.Wish: what visitors shared, as tags
+         self.room_share = 0.0        # how often the slow ghost is a room
++        self.layers: list = []       # held room layers (loop machine), newest last
++        self.leaving: list = []      # overdubbed layers fading out
++        self.max_layers = 3
++        self._fresh_since = time.time()   # rooms painted after this are new: they rise at once
++        self._fresh_check = 0.0
+         self.quiet = False           # nobody is there
+ 
+     def alpha(self) -> float:
+@@ -1800,6 +1813,13 @@ class Material:
+             with self._lock:
+                 self.kind, self.img = None, None
+             self.next_t = now + self.every_s * self.rng.uniform(0.6, 1.3) * (1.4 - 0.6 * wake)
++        if self.rooms is not None and self.room_share > 0 and not self._busy and now - self._fresh_check > 5.0:
++            self._fresh_check = now                 # a room was just cooked (live, for whoever is here)
++            r = self.rooms.fresh(self._fresh_since)
++            if r:
++                self._fresh_since = os.path.getmtime(r)
++                self._show_room(r)                  # laid over what is held
++                return
+         if self.kind is None and now >= self.next_t and not self._busy:
+             if self.quiet and self.rng.random() < (0.4 if self.room_share > 0 else 0.85):   # alone: mostly the colours
+                 self.next_t = now + self.every_s
+@@ -1858,12 +1878,38 @@ class Material:
+             self._busy = False
+ 
+     def _show_room(self, path: str) -> None:
+-        """A room surfaces slowly out of the colours, stays a long while, sinks back (it grows)."""
++        """A room is laid down like a phrase in a loop machine: made once, then held while the
++        next one comes. Each held layer rises slowly, drifts on its own path and sinks back; a new
++        layer overdubs the oldest (it fades sooner), so a visit's picture grows layer by layer and
++        never repeats the same way."""
+         import pygame
+         s = pygame.image.load(path)
+         a = pygame.surfarray.array3d(s).swapaxes(0, 1)
++        now = time.monotonic()
++        ang = self.rng.uniform(0, 2 * math.pi)
++        layer = {"img": a, "t0": now, "dur": self.rng.uniform(70.0, 140.0), "surf": None, "size": None,
++                 "pan": (math.cos(ang), math.sin(ang)), "peak": self.rng.uniform(0.45, 0.8),
++                 "tint": tuple(self.rng.uniform(0.85, 1.12) for _ in range(3))}
+         with self._lock:
+-            self.kind, self.img, self.t0, self.dur = "room", a, time.monotonic(), self.rng.uniform(40.0, 70.0)
++            self.layers = [L for L in self.layers if now - L["t0"] < L["dur"]]
++            while len(self.layers) >= self.max_layers:          # overdub: the oldest goes, gently
++                old = self.layers.pop(0)
++                old["dur"] = min(old["dur"], now - old["t0"] + 14.0)
++                self.leaving.append(old)
++            self.layers.append(layer)
++
++    def room_layers(self) -> list:
++        """The held room layers with their strength now, oldest first: [(layer, alpha 0..1)]."""
++        now = time.monotonic()
++        out = []
++        with self._lock:
++            self.leaving = [L for L in self.leaving if now - L["t0"] < L["dur"]]
++            for L in self.leaving + self.layers:
++                t = now - L["t0"]
++                if 0 <= t < L["dur"]:
++                    env = min(1.0, t / 18.0, (L["dur"] - t) / 18.0)       # rises and sinks slowly
++                    out.append((L, env * L["peak"]))
++        return out
+ 
+     def _show_painting(self, path: str, now: float) -> None:
+         import pygame
+diff --git a/infinite_jest/pi/showengine/outputs/__pycache__/__init__.cpython-313.pyc b/infinite_jest/pi/showengine/outputs/__pycache__/__init__.cpython-313.pyc
+new file mode 100644
+index 0000000..e3cdeae
+Binary files /dev/null and b/infinite_jest/pi/showengine/outputs/__pycache__/__init__.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/outputs/__pycache__/fallback_audio.cpython-313.pyc b/infinite_jest/pi/showengine/outputs/__pycache__/fallback_audio.cpython-313.pyc
+new file mode 100644
+index 0000000..d2c1ea8
+Binary files /dev/null and b/infinite_jest/pi/showengine/outputs/__pycache__/fallback_audio.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/outputs/__pycache__/fallback_visuals.cpython-313.pyc b/infinite_jest/pi/showengine/outputs/__pycache__/fallback_visuals.cpython-313.pyc
+new file mode 100644
+index 0000000..88fc638
+Binary files /dev/null and b/infinite_jest/pi/showengine/outputs/__pycache__/fallback_visuals.cpython-313.pyc differ
+diff --git a/infinite_jest/pi/showengine/rooms_layer.py b/infinite_jest/pi/showengine/rooms_layer.py
+index 2a9794e..295d036 100644
+--- a/infinite_jest/pi/showengine/rooms_layer.py
++++ b/infinite_jest/pi/showengine/rooms_layer.py
+@@ -134,6 +134,26 @@ class RoomLibrary:
+         self._scan()
+         return len(self.items)
+ 
++    def fresh(self, since: float) -> str | None:
++        """A room painted after `since` (wall-clock seconds) and not shown yet: cooked live just now."""
++        try:
++            names = [n for n in os.listdir(self.dir) if n.endswith(".png") and not n.startswith(".")]
++        except OSError:
++            return None
++        best, best_t = None, since
++        for n in names:
++            p = os.path.join(self.dir, n)
++            try:
++                t = os.path.getmtime(p)
++            except OSError:
++                continue
++            if t > best_t and p not in self.recent:
++                best, best_t = p, t
++        if best:
++            self._t = -1e9                          # re-read the tags next time
++            self.recent = (self.recent + [best])[-max(3, len(self.items) // 3):]
++        return best
++
+     def pick(self, wish: Wish | None = None) -> str | None:
+         self._scan()
+         if not self.items:
+@@ -184,3 +204,24 @@ def afterglow(f: np.ndarray, progress: float, colours=None) -> np.ndarray:
+     # let a trace of the real face in as it grows, never much
+     out = out * (0.85 - 0.25 * progress) + f * (0.15 + 0.25 * progress) * l[..., None]
+     return np.clip(out, 0, 255)
++
++
++# mid-tones of the palettes the rooms use (visuals/palettes.py), as a colour pull for the wall
++_PAL_MID = {"sodium": (163, 82, 0), "bruise": (75, 44, 94), "teal": (31, 124, 116), "oxblood": (138, 26, 40),
++            "abyss": (29, 42, 120), "abyss_green": (15, 74, 64), "lilac": (143, 123, 189),
++            "rose": (207, 79, 120), "ash": (61, 61, 61)}
++
++
++def wish_tint(wish: "Wish | None"):
++    """A multiplier (r, g, b) around 1.0 that leans the colour morphing toward the colours of
++    what was shared, or None when nothing was. Strongest palette wins, softly."""
++    if wish is None or not wish.tags["palettes"]:
++        return None
++    pw = wish.tags["palettes"]
++    tot = sum(pw.values())
++    r = g = b = 0.0
++    for n, v in pw.items():
++        c = _PAL_MID.get(n, (90, 90, 90))
++        r, g, b = r + c[0] * v / tot, g + c[1] * v / tot, b + c[2] * v / tot
++    mean = (r + g + b) / 3 or 1.0
++    return tuple(min(1.35, max(0.65, x / mean)) for x in (r, g, b))
+diff --git a/infinite_jest/pi/tests/test_duet.py b/infinite_jest/pi/tests/test_duet.py
+index 60bb425..0252aa0 100644
+--- a/infinite_jest/pi/tests/test_duet.py
++++ b/infinite_jest/pi/tests/test_duet.py
+@@ -869,3 +869,23 @@ def test_rooms_look_wish_and_afterglow(tmp_path):
+         assert w.tags["rooms"] and "sea" not in open(tmp_path / "wish.json").read()   # tags only, never words
+     out = rooms_layer.afterglow(np.random.default_rng(1).uniform(0, 255, (96, 96, 3)).astype(np.float32), 0.5)
+     assert out.shape == (96, 96, 3) and out.max() <= 255
++
++
++def test_room_layers_overdub_and_wish_tints(tmp_path):
++    import numpy as np, pygame
++    from showengine import rooms_layer
++    eng, clock, duet, audio = duet_engine()
++    m = duet.material
++    for i in range(5):
++        p = str(tmp_path / f"r{i}.png")
++        pygame.image.save(pygame.surfarray.make_surface(np.full((64, 36, 3), 40 * i, np.uint8)), p)
++        m._show_room(p)
++    assert len(m.layers) == m.max_layers and len(m.leaving) == 2
++    assert all(0 <= a <= 1 for _, a in m.room_layers())
++    surf = pygame.Surface((320, 180))
++    duet.draw_wall(surf, clock.now() if hasattr(clock, "now") else 0.0)
++    w = rooms_layer.Wish(str(tmp_path / "w.json"))
++    assert rooms_layer.wish_tint(w) is None
++    w.tags["palettes"] = {"rose": 2.0}
++    t = rooms_layer.wish_tint(w)
++    assert t[0] > t[1]

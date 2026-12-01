@@ -134,6 +134,26 @@ class RoomLibrary:
         self._scan()
         return len(self.items)
 
+    def fresh(self, since: float) -> str | None:
+        """A room painted after `since` (wall-clock seconds) and not shown yet: cooked live just now."""
+        try:
+            names = [n for n in os.listdir(self.dir) if n.endswith(".png") and not n.startswith(".")]
+        except OSError:
+            return None
+        best, best_t = None, since
+        for n in names:
+            p = os.path.join(self.dir, n)
+            try:
+                t = os.path.getmtime(p)
+            except OSError:
+                continue
+            if t > best_t and p not in self.recent:
+                best, best_t = p, t
+        if best:
+            self._t = -1e9                          # re-read the tags next time
+            self.recent = (self.recent + [best])[-max(3, len(self.items) // 3):]
+        return best
+
     def pick(self, wish: Wish | None = None) -> str | None:
         self._scan()
         if not self.items:
@@ -184,3 +204,24 @@ def afterglow(f: np.ndarray, progress: float, colours=None) -> np.ndarray:
     # let a trace of the real face in as it grows, never much
     out = out * (0.85 - 0.25 * progress) + f * (0.15 + 0.25 * progress) * l[..., None]
     return np.clip(out, 0, 255)
+
+
+# mid-tones of the palettes the rooms use (visuals/palettes.py), as a colour pull for the wall
+_PAL_MID = {"sodium": (163, 82, 0), "bruise": (75, 44, 94), "teal": (31, 124, 116), "oxblood": (138, 26, 40),
+            "abyss": (29, 42, 120), "abyss_green": (15, 74, 64), "lilac": (143, 123, 189),
+            "rose": (207, 79, 120), "ash": (61, 61, 61)}
+
+
+def wish_tint(wish: "Wish | None"):
+    """A multiplier (r, g, b) around 1.0 that leans the colour morphing toward the colours of
+    what was shared, or None when nothing was. Strongest palette wins, softly."""
+    if wish is None or not wish.tags["palettes"]:
+        return None
+    pw = wish.tags["palettes"]
+    tot = sum(pw.values())
+    r = g = b = 0.0
+    for n, v in pw.items():
+        c = _PAL_MID.get(n, (90, 90, 90))
+        r, g, b = r + c[0] * v / tot, g + c[1] * v / tot, b + c[2] * v / tot
+    mean = (r + g + b) / 3 or 1.0
+    return tuple(min(1.35, max(0.65, x / mean)) for x in (r, g, b))
