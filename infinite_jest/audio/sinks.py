@@ -85,7 +85,7 @@ class PwMusicSink:
 
     def __init__(self, target):
         import os, fcntl
-        cmd = ["pw-cat", "-p", "--target", str(target), "--format", "s16", "--rate", str(SR), "--channels", "2",
+        cmd = ["pw-cat", "-p", "--raw", "--target", str(target), "--format", "s16", "--rate", str(SR), "--channels", "2",
                "--latency", "120ms", "-"]
         env = dict(os.environ, XDG_RUNTIME_DIR=os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid())
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, env=env)

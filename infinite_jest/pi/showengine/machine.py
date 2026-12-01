@@ -298,6 +298,15 @@ class Machine:
         out["bluetooth"] = {"connected": bool(links), "links": len(links), "music": music,
                             "radio": os.path.isdir("/sys/class/bluetooth/hci0")}
 
+        # ---- the two screens: HDMI 0 (next to power) = TV, HDMI 1 = wall projector; the kernel's hotplug status
+        scr = []
+        for i, name in ((1, "tv"), (2, "projector")):
+            st = ""
+            for f in glob.glob(f"/sys/class/drm/card*-HDMI-A-{i}/status"):
+                st = _read(f).strip() or st
+            scr.append({"name": name, "port": i - 1, "connected": st == "connected" if st else None})
+        out["screens"] = scr
+
         # ---- services and aspects
         out["services"], out["aspects"] = self._aspects(prev if fresh else None, cur, dt, cpu.get("pct"))
         return out

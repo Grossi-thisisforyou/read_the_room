@@ -361,6 +361,55 @@ class GrowingFace:
 
 
 # ------------------------------------------------------------------ the show
+class Tally:
+    """What the room has made and met, counted for good (Baby, 2026-12-01: "all saved and played back
+    after each new start"): rooms, poems, paintings, thoughts, conversations, friends. Numbers only,
+    in one small file on the Pi, plus the file names of the rooms and paintings already counted (so
+    one that is still there after a restart is not counted twice, and one the library has forgotten
+    still counts). Nothing about a person: a conversation or a friend is one more, never who."""
+    KEYS = ("rooms", "poems", "paintings", "thoughts", "conversations", "friends")
+
+    def __init__(self, path: str):
+        self.path = path
+        self.n = {k: 0 for k in self.KEYS}
+        self.seen = {"rooms": [], "paintings": []}
+        self._dirty, self._kept = False, 0.0
+        try:
+            with open(path, encoding="utf-8") as f:
+                got = json.load(f)
+            for k in self.KEYS:
+                self.n[k] = max(0, int(got.get(k, 0)))
+            for k in self.seen:
+                self.seen[k] = [str(x) for x in got.get("seen_" + k, [])][-3000:]
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+
+    def add(self, key: str, k: int = 1) -> None:
+        self.n[key] += k
+        self._dirty = True
+
+    def files(self, key: str, names) -> None:
+        """The files of that kind that are there now: the new ones count."""
+        old = set(self.seen[key])
+        new = [n for n in names if n not in old]
+        if new:
+            self.seen[key] = (self.seen[key] + sorted(new))[-3000:]
+            self.add(key, len(new))
+
+    def keep(self, now: float = 0.0, force: bool = False) -> None:
+        if not self._dirty or not self.path or (not force and now - self._kept < 10.0):
+            return
+        self._kept, self._dirty = now, False
+        try:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({**self.n, **{"seen_" + k: v for k, v in self.seen.items()}}, f)
+            os.replace(tmp, self.path)
+        except OSError:
+            log.info("duet: could not keep the counts")
+
+
 class Duet:
     def __init__(self, cfg: dict, engine: Any = None):
         d = cfg.get("duet") if isinstance(cfg.get("duet"), dict) else {}
@@ -400,6 +449,9 @@ class Duet:
         self.poem_every = (float(lo_hi[0]), float(lo_hi[1])) if isinstance(lo_hi, (list, tuple)) else (float(lo_hi), float(lo_hi))
         self._next_poem = 0.0
         self.poems = 0
+        self.tally = Tally(str(d.get("counts_file") or os.path.join(os.path.dirname(self.thoughts_file), "counts.json")))
+        self._tally_t, self._friend = -1e9, False
+        self._poems_dir_counted = False
         self._poem_rate = 0.0                # poems per second right now; redrawn when a spell ends
         self._spell_until = 0.0
         self._poem_asked = False
@@ -860,6 +912,7 @@ class Duet:
     def _forget(self) -> None:
         """The visit is over: every word of theirs goes, also where it may sit inside a line of its own."""
         self.profile, self.echo, self._pending, self.asking = [], [], None, None
+        self._friend = False
         self.words.lines, self.words.questions, self.words.replies, self.words.said_back = [], [], {}, None
         self.used -= self._visit_words
         self._visit_words = set()
@@ -988,6 +1041,7 @@ class Duet:
             if not talk.technical(got):
                 self._seen_thought = got
                 self._inner_last, self.thought_count = ("thought", got), self.thought_count + 1
+                self.tally.add("thoughts")
                 self.mood["mind"] = got
                 if self.wall is not None:
                     self.wall.jolt(0.6)
@@ -997,6 +1051,7 @@ class Duet:
             if talk.norm(got) not in {talk.norm(x) for x in self.thoughts} and not talk.technical(got):
                 self.thoughts = (self.thoughts + [got])[-4:]
                 self._inner_last, self.thought_count = ("thought", got), self.thought_count + 1
+                self.tally.add("thoughts")
                 self.mood["mind"] = got
                 moods.keep_thoughts(self.thoughts_file, self.thoughts)
                 if self.wall is not None:
@@ -1065,6 +1120,7 @@ class Duet:
         text = " ".join(x if x[-1] in ".?!," else x + "." for x in lines)
         self._say(text, now, show=False)
         self.poems += 1
+        self.tally.add("poems")
         self._inner_last = ("poem", lines[0] if len(lines) == 1 else " / ".join(lines[:2]) + (" …" if len(lines) > 2 else ""))
         self._poem_lines = (self._poem_lines + lines)[-30:]
         if self.poem_on_screen > 0 and self.rng.random() < self.poem_on_screen:
@@ -1129,6 +1185,7 @@ class Duet:
         """Once, when it is switched on. Nothing in the show comes back here afterwards."""
         self.tv = "flow"             # flow (making, alone) | hello | face (with someone)
         self.tv_t = 0.0
+        self.conversations = 0       # visits that got as far as a hello, since it was switched on (control page)
         self.attention = 0.0         # 0 alone .. 1 turned towards someone; falls slowly after they leave
         self.wake = 0.25             # wall energy
         self.tv_level = 0.4          # TV picture brightness
@@ -1196,6 +1253,7 @@ class Duet:
 
     def stop(self) -> None:
         self._talking(0.0, False)
+        self.tally.keep(force=True)
         for dr in [self.wall, self.glitch] + [f[1] for f in self._faces.values()]:
             if dr is not None:
                 dr.stop()
@@ -1324,6 +1382,8 @@ class Duet:
         if in_room:
             if self.tv == "flow" and (self._open is not None or (self.start_on == "presence" and t >= self.tv_at)):
                 self.tv = "hello"
+                self.conversations += 1
+                self.tally.add("conversations")
             elif self.tv == "hello" and now - self.tv_t >= 5.0:
                 self.tv = "face"
         elif self.tv != "flow":
@@ -1362,6 +1422,7 @@ class Duet:
             if self.tv != "flow":
                 self._take_turns(now)
             state["mouth"] = self.taker.state
+        self._count(now)
         self._talking(now, self.turn_taking and self.taker.state in ("hold", "think", "speak")
                       or self.words.busy and self.tv != "flow")
         self._room(state, now, in_room)
@@ -2234,6 +2295,44 @@ class Duet:
             g = self._grains((w, h))
             surf.blit(g[int(now * 24) % len(g)], (0, 0), special_flags=pygame.BLEND_ADD)
 
+    def _count(self, now: float) -> None:
+        """Once a minute: the rooms and paintings that are new on the Pi count. And once in a visit,
+        when it has got to know someone (their answers took the talk deeper), a friend counts."""
+        if not self._friend and self.tv != "flow" and len(self.profile) >= 3 \
+                and (getattr(self.personal, "depth", 0) or 0) >= 2:
+            self._friend = True
+            self.tally.add("friends")
+        if not self._poems_dir_counted:                    # the poems it kept before it began to count
+            self._poems_dir_counted = True
+            try:
+                had = 0
+                for n in os.listdir(self.poems_dir):
+                    if n.endswith(".txt"):
+                        with open(os.path.join(self.poems_dir, n), encoding="utf-8", errors="replace") as f:
+                            had += sum(1 for line in f if line.startswith("\u2014 "))
+                if had > self.tally.n["poems"]:
+                    self.tally.add("poems", had - self.tally.n["poems"])
+            except OSError:
+                pass
+        if now - self._tally_t >= 60.0:
+            self._tally_t = now
+            try:
+                rooms_dir = getattr(getattr(self.material, "rooms", None), "dir", None)
+                if rooms_dir and os.path.isdir(rooms_dir):
+                    self.tally.files("rooms", [n for n in os.listdir(rooms_dir)
+                                               if n.endswith(".png") and not n.startswith(".")])
+                found = []
+                for d in self.material.paint_dirs:
+                    for root, dirs, files in os.walk(d):
+                        dirs[:] = [x for x in dirs if x != "derived"]
+                        if rooms_dir and os.path.abspath(root) == os.path.abspath(rooms_dir):
+                            continue
+                        found += [f for f in files if f.lower().endswith(IMAGE_EXT) and not f.startswith(".")]
+                self.tally.files("paintings", found)
+            except OSError:
+                pass
+        self.tally.keep(now)
+
     def status(self) -> dict:
         out = {"tv": "dreaming" if self.tv == "flow" else "in conversation", "wake": round(self.wake, 2), "progress": round(self.progress, 2),
                "guest": bool(self.guest), "fork": self.fork, "guests": list_guests(), "answers": len(self.profile),
@@ -2254,7 +2353,7 @@ class Duet:
                "mouth": self.taker.state if self.turn_taking else "off",
                # the subconscious, for Baby on the control page only (never on a screen in the room)
                "inner": {"latest": self._inner_last[1], "kind": self._inner_last[0],
-                         "poems": self.poems, "thoughts": self.thought_count}}
+                         **self.tally.n}}                    # counted for good, across every restart
         for name, dr in (("wall", self.wall), ("face", self.face_dreamer)):
             if dr is not None:
                 out[name + "_frames"] = dr.frames

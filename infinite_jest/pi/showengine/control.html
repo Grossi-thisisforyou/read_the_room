@@ -10,10 +10,20 @@ html,body{background:var(--bg)}
 body{color:var(--fg);font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;margin:0;padding:16px;max-width:980px;margin-inline:auto}
 h1{font-size:15px;letter-spacing:.22em;margin:0;color:var(--red);font-weight:700}
 h2{font-size:11px;letter-spacing:.18em;color:var(--dim);font-weight:400;margin:22px 0 8px;text-transform:uppercase}
-.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .sub{color:var(--dim);font-size:12px;margin-top:4px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint);margin-right:6px;vertical-align:1px}
 .live .dot{background:var(--ok)}
+.vol.top{display:inline-flex;background:none;border:0;padding:0;gap:6px;margin-right:12px;vertical-align:middle;font-size:12px}
+.vols{display:flex;gap:16px;margin:10px 0 2px}.vols .vol.top{flex:1;margin:0;min-width:0}
+.vol.top input{flex:1;min-width:0;width:auto}
+.vol.top input:disabled{opacity:.3}
+#spkBox.off label,#spkBox.off b{color:var(--faint)}
+.vol.top b{min-width:2.4em;font-size:12px}
+@media(max-width:480px){.vol.top{margin-right:8px;gap:4px}.fps{margin-right:6px}.scrn{margin-right:4px}#bt{margin-right:8px}}
+.fps{font-size:12px;color:var(--fg);margin-right:10px}.fps small{color:var(--dim)}
+.scrn{display:inline-block;min-width:22px;height:16px;line-height:14px;text-align:center;font-size:10px;border:1.5px solid var(--faint);border-radius:2px;color:var(--faint);margin-right:6px;vertical-align:-2px;opacity:.6}
+.scrn.on{border-color:var(--ok);color:#fff;background:var(--ok);opacity:1}
 #bt{display:inline-block;margin-right:12px;color:var(--faint);opacity:.45;vertical-align:-3px}
 #bt svg{width:16px;height:16px;display:block}
 #bt.on{color:#338ced;opacity:1}#bt.idle{color:#338ced;opacity:.7}
@@ -51,7 +61,7 @@ h2{font-size:11px;letter-spacing:.18em;color:var(--dim);font-weight:400;margin:2
 .core .col i{position:absolute;left:0;right:0;bottom:0;background:var(--fg);border-radius:3px;height:0;transition:height .4s}
 .core .k{font-size:10px;color:var(--dim)}.core .v{font-size:15px}
 .spark{background:var(--card);border:1px solid var(--line);padding:8px 10px}
-.spark svg{display:block;width:100%;height:64px}
+.spark svg{color:var(--fg);display:block;width:100%;height:64px}
 .spark .k{display:flex;justify-content:space-between;font-size:11px;color:var(--dim)}
 table{width:100%;border-collapse:collapse;font-size:12px}
 td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
@@ -66,31 +76,54 @@ button{cursor:pointer}button:hover,button:focus-visible{border-color:var(--gold)
 .proc{display:flex;align-items:center;gap:14px}.proc .v{margin:0;font-size:30px}
 .c4{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px}
 .c4 .tile{padding:8px 8px 7px}.c4 .v{font-size:19px;margin:2px 0 5px}.c4 .k{font-size:9px;letter-spacing:.1em}
-.bud .d{display:none}
+.bud .d{display:none}.bud .d.sp{display:block}.bud .sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+.bud .t{overflow:hidden}
 details{margin-top:22px;border-top:1px solid var(--line);padding-top:10px}
 summary{cursor:pointer;color:var(--dim);font-size:11px;letter-spacing:.18em;text-transform:uppercase;padding:6px 0}
 .foot{color:var(--faint);font-size:11px;margin:24px 0 8px}
+
+/* CRT theme (Baby, 2026-12-01: "matrix style old PC Röhre, all green, and red"). Tap the title to switch. */
+html.crt{--bg:#010801;--card:#021003;--line:#0b3a14;--fg:#39ff6a;--dim:#1fae45;--faint:#0f5a22;--red:#ff2a2a;--gold:#ff2a2a;--ok:#39ff6a;
+--a-dream:#39ff6a;--a-ears:#ff2a2a;--a-eyes:#1fd65a;--a-mouth:#b0ffc4;--a-subconscious:#ff6b6b;--a-personal:#16a043;--a-interaction:#7dff9c;--a-system:#0f6a2a}
+html.crt body{font-family:"VT323","Courier New",ui-monospace,monospace;text-shadow:0 0 4px rgba(57,255,106,.55);letter-spacing:.02em}
+html.crt h1{color:var(--red);text-shadow:0 0 6px rgba(255,42,42,.7)}
+html.crt .hot,html.crt .warn{text-shadow:0 0 5px rgba(255,42,42,.7)}
+html.crt body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;
+ background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0,rgba(0,0,0,0) 2px,rgba(0,0,0,.28) 3px);mix-blend-mode:multiply}
+html.crt body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:10;
+ background:radial-gradient(ellipse at center,rgba(57,255,106,.06) 0%,rgba(0,0,0,0) 55%,rgba(0,0,0,.65) 100%);border-radius:18px;box-shadow:inset 0 0 60px rgba(0,0,0,.9)}
+html.crt .tile,html.crt .core,html.crt .spark,html.crt .vol:not(.top){box-shadow:0 0 8px rgba(57,255,106,.12) inset}
+html.crt .meter i,html.crt .core .col i{box-shadow:0 0 6px currentColor}
+html.crt button,html.crt input{background:#021003;border-color:#0f5a22;color:var(--fg)}
+html.crt .scrn.on{background:var(--ok);color:#010801;border-color:var(--ok);text-shadow:none}
+html.crt polyline{stroke:var(--fg)}
+html.crt #bt.on,html.crt #bt.idle{color:var(--fg)}
+h1{cursor:pointer}
 </style></head><body>
 
-<div class="top"><h1>INFINITE JEST · ENGINE</h1><span><span id="bt" title="Bluetooth speaker: not connected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></span></div>
+<div class="top"><h1>INFINITE JEST · ENGINE</h1><span><span id="loop" class="fps">–</span><span class="scrn" id="sc1" title="screen 1 (TV)">1</span><span class="scrn" id="sc2" title="screen 2 (projector)">2</span><span id="bt" title="Bluetooth speaker: not connected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></span></div>
+<div class="vols"><span class="vol top"><label for="vol">tv</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></span><span class="vol top" id="spkBox" title="Bluetooth speaker: not connected"><label for="spk">spk</label><input id="spk" type="range" min="0" max="100" disabled><b id="spkV">–</b></span></div>
 <div class="sub" id="meta">–</div>
 <div id="state">–</div>
 <div class="sub" id="inner">&nbsp;</div>
 
-<div class="vol" style="margin-top:14px"><label for="vol">volume</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></div>
 
 <h2>Processor</h2>
 <div class="tile proc"><div class="v" id="cpu">–</div><div style="flex:1;min-width:0"><div class="meter"><i id="cpuM"></i></div><div class="n" id="cpuS" style="min-height:0;margin-top:6px">&nbsp;</div></div></div>
 <div class="cores" id="cores" style="margin-top:8px"></div>
+<div class="sub" style="margin-top:8px">heat <span id="temp">–</span> · memory <span id="mem">–</span><span hidden><i id="tempM"></i><i id="memM"></i><i id="loopM"></i></span></div>
 
 <h2>Budget (cores)</h2>
 <div id="budget"></div>
 
-<div class="grid c4" style="margin-top:16px">
- <div class="tile"><div class="k">Heat</div><div class="v" id="temp">–</div><div class="meter"><i id="tempM"></i></div></div>
- <div class="tile"><div class="k">Memory</div><div class="v" id="mem">–</div><div class="meter"><i id="memM"></i></div></div>
- <div class="tile"><div class="k">Picture</div><div class="v" id="loop">–</div><div class="meter"><i id="loopM"></i></div></div>
-</div>
+
+<h2>Where the load goes</h2>
+<div class="stack" id="stack" role="img" aria-label="share of the whole Pi per aspect"></div>
+<div id="aspects"></div>
+
+<h2>Last 10 minutes</h2>
+<div class="spark"><div class="k"><span>processor %</span><span id="sCpuV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sCpu"></svg></div>
+<div class="spark" style="margin-top:8px"><div class="k"><span>heat °C</span><span id="sTempV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sTemp"></svg></div>
 
 <div class="row" style="margin-top:14px">
 <button data-cmd="blackout">blackout on/off</button>
@@ -106,23 +139,10 @@ summary{cursor:pointer;color:var(--dim);font-size:11px;letter-spacing:.18em;text
  <div class="tile"><div class="k">Memory</div><div class="n" id="memN">&nbsp;</div></div>
  <div class="tile"><div class="k">Picture loop</div><div class="n" id="loopN">&nbsp;</div></div>
  <div class="tile"><div class="k">Flash card</div><div class="v" id="disk">–</div><div class="meter"><i id="diskM"></i></div><div class="n" id="diskN">&nbsp;</div></div>
- <div class="tile"><div class="k">Wall + TV</div><div class="v" id="scr">–</div><div class="meter"><i id="scrM"></i></div><div class="n" id="scrN">&nbsp;</div></div>
 </div>
 
-<h2>Where the load goes</h2>
-<div class="stack" id="stack" role="img" aria-label="share of the whole Pi per aspect"></div>
-<div id="aspects"></div>
-
-<div class="two">
-<div>
-<h2>Last 10 minutes</h2>
-<div class="spark"><div class="k"><span>processor %</span><span id="sCpuV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sCpu"></svg></div>
-<div class="spark" style="margin-top:8px"><div class="k"><span>heat °C</span><span id="sTempV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sTemp"></svg></div>
-</div>
-</div>
-
-<h2>Services</h2>
-<table><thead><tr><th>service</th><th>aspect</th><th class="r">cpu</th><th class="r">memory</th></tr></thead><tbody id="svc"></tbody></table>
+<h2>Programs running</h2>
+<table><thead><tr><th>program</th><th>aspect</th><th class="r">cpu</th><th class="r">memory</th></tr></thead><tbody id="svc"></tbody></table>
 
 <h2>Visitors</h2>
 <div class="row">
@@ -150,6 +170,7 @@ const lvl=(v,w,h)=>v>=h?'hot':v>=w?'warn':'';
 function setCls(id,c){const e=$(id);e.classList.remove('warn','hot');if(c)e.classList.add(c)}
 
 function machine(m){
+  (m.screens||[]).forEach((x,i)=>{const e=$('sc'+(i+1));if(!e)return;e.className='scrn'+(x.connected?' on':'');e.title=`screen ${i+1} (${x.name}, HDMI ${x.port}): ${x.connected==null?'unknown':x.connected?'connected':'nothing plugged in or switched off'}`});
   const bt=m.bluetooth||{},be=$('bt');
   be.className=bt.connected?(bt.music?'on':'idle'):'';
   be.title=bt.connected?(bt.music?'Bluetooth speaker connected, music playing to it':'Bluetooth speaker connected, music not on it'):(bt.radio===false?'Bluetooth off':'Bluetooth speaker: not connected');
@@ -187,14 +208,15 @@ function machine(m){
   const tot=as.reduce((s,a)=>s+a.pct,0);
   const B=[
     ['show engine','dream world (wall network, drawing, footage), mouth, personalization',1,cores(A('dream').pct-painter+A('mouth').pct+A('personal').pct)],
-    ['listening','ears: microphone, speech to text',0.5,cores(A('ears').pct)],
+    ['senses: listening + seeing','one core for ears and eyes',1,cores(A('ears').pct+A('eyes').pct),[['listening',cores(A('ears').pct),'ears'],['seeing',cores(A('eyes').pct),'eyes']]],
     ['painter','new pictures (SD-Turbo)',1,cores(painter)],
-    ['seeing','eyes: camera, face cover',0.5,cores(A('eyes').pct)],
     ['interaction + mediation','audience interaction, the language model between dream world and content',1,cores(A('interaction').pct+A('subconscious').pct)]];
   $('bsys').textContent=cores(A('system').pct).toFixed(2)+' cores now, '+(c.pct==null?'–':cores(100-c.pct).toFixed(2))+' idle';
-  $('budget').innerHTML=B.map(([n,d,b,u])=>{const over=u!=null&&u>b*1.02,sc=1.5*b;
+  $('budget').innerHTML=B.map(([n,d,b,u,sp])=>{const over=u!=null&&u>b*1.02,sc=1.5*b;
+    let fill=`<i style="width:${u==null?0:Math.min(100,u/sc*100)}%;background:${over?'var(--red)':'var(--fg)'}"></i>`;
+    if(sp){let x=0;fill=sp.map(([ln,v,k])=>{const w=Math.min(100-x,v/sc*100),seg=`<i title="${ln} ${v.toFixed(2)}" style="left:${x}%;width:${w}%;border-radius:0;background:var(--a-${k})"></i>`;x+=w;return seg}).join('')}
     return `<div class="bud"><span>${n}</span><span class="u ${over?'hot':''}">${u==null?'–':u.toFixed(2)} / ${b}</span>`+
-    `<span class="t"><i style="width:${u==null?0:Math.min(100,u/sc*100)}%;background:${over?'var(--red)':'var(--fg)'}"></i><b style="left:${100/1.5}%"></b></span><span class="d">${d}</span></div>`}).join('');
+    `<span class="t">${fill}<b style="left:${100/1.5}%"></b></span>${sp?`<span class="d sp">${sp.map(([ln,v,k])=>`<span class="sw" style="background:var(--a-${k})"></span>${ln} ${v.toFixed(2)}`).join(' · ')}</span>`:`<span class="d">${d}</span>`}</div>`}).join('');
 
   // cores
   $('cores').innerHTML=(c.cores||[]).map((v,i)=>`<div class="core"><div class="k">core ${i}</div><div class="col"><i style="height:${v}%;background:${v>=90?'var(--red)':v>=75?'var(--gold)':'var(--fg)'}"></i></div><div class="v">${v.toFixed(0)}%</div><div class="k">${(c.mhz||[])[i]||'–'} MHz</div></div>`).join('');
@@ -214,7 +236,7 @@ function spark(id,a,lo,hi,marks){
   const W=200,Hh=64,y=v=>Hh-2-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*(Hh-4);
   let s=marks.map(v=>`<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#3a2a12" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="3 3"/>`).join('');
   if(a.length>1){const dx=W/(HN-1),x0=W-(a.length-1)*dx;
-    s+=`<polyline fill="none" stroke="#e6e6e6" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${a.map((v,i)=>(x0+i*dx).toFixed(1)+','+y(v).toFixed(1)).join(' ')}"/>`}
+    s+=`<polyline fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${a.map((v,i)=>(x0+i*dx).toFixed(1)+','+y(v).toFixed(1)).join(' ')}"/>`}
   $(id).innerHTML=s;
 }
 
@@ -222,17 +244,13 @@ function status(s){
   const d=s.duet||{};
   const p=d.profile||'';
   const m=p.match(/([\d.]+) loops\/s; per loop: logic (\d+) ms, tv (\d+) ms, wall (\d+) ms; ears busy (\d+)%, thinking (\d+)%; hello checks (\d+); wall net (\d+) ms/);
-  if(m){$('loop').innerHTML=(+m[1]).toFixed(1)+'<small> /s</small>';meter('loopM',+m[1]/30*100,+m[1]<8?'hot':+m[1]<14?'warn':'');
+  if(m){$('loop').innerHTML=(+m[1]).toFixed(1)+'<small> fps</small>';meter('loopM',+m[1]/30*100,+m[1]<8?'hot':+m[1]<14?'warn':'');
     $('loopN').textContent=`logic ${m[2]} · tv ${m[3]} · wall ${m[4]} ms · ears ${m[5]}% · thinking ${m[6]}%`}
   else{$('loop').innerHTML=s.fps!=null?s.fps.toFixed(1)+'<small> fps</small>':'–';$('loopN').textContent='per-loop split arrives once a minute'}
-  const wf=d.wall_ms,ff=d.face_ms;
-  $('scr').innerHTML=(wf!=null?Math.round(wf):'–')+'<small> ms wall net</small>';
-  meter('scrM',wf?Math.min(100,wf/125*100):0,wf>125?'warn':'');
-  $('scrN').textContent=`${ff!=null?'face net '+Math.round(ff)+' ms · ':''}footage ${d.clips_ready??'–'} clips · pictures ${d.pictures??'–'}`;
   if(!d.tv)$('state').textContent=(s.phase||'–').toUpperCase();
   const iv=d.inner||{};
-  $('inner').textContent=!d.inner?' ':iv.latest?`inside: “${iv.latest}” (${iv.kind==='poem'?'last poem':'last private thought'}) · ${iv.poems} poems, ${iv.thoughts} thoughts since start`:'inside: nothing thought or said yet since start';
-  $('mood').textContent=d.mood?`mood ${d.mood} · ${d.guest?'guest file':'unknown visitor'}${d.next_guest?' · next: '+d.next_guest:''} · said ${d.said??0} lines`:' ';
+  $('inner').textContent=d.inner?['rooms','poems','paintings','thoughts','conversations','friends'].map(k=>`${k}: ${iv[k]??'–'}`).join(' · '):'\u00a0';
+  $('mood').textContent=d.mood?`${d.guest?'guest file':'unknown visitor'}${d.next_guest?' · next: '+d.next_guest:''} · said ${d.said??0} lines`:'\u00a0';
 }
 
 // live state + controls over the show's websocket (unchanged protocol)
@@ -264,11 +282,24 @@ function tick(){
 
 // volume: the existing helper on port 8770 (ij-extras)
 const X=`http://${location.hostname}:8770`;let drag=0,vt=0;
-function volPoll(){if(drag)return;get(X+'/api').then(d=>{if(!drag&&d.volume!=null){$('vol').value=d.volume;$('volV').textContent=d.volume+'%'}}).catch(()=>{$('volV').textContent='?'})}
-const volSend=()=>fetch(X+'/api/volume?v='+$('vol').value,{method:'POST'}).catch(()=>{});
-$('vol').oninput=()=>{drag=1;$('volV').textContent=$('vol').value+'%';clearTimeout(vt);vt=setTimeout(volSend,120)};
-$('vol').onchange=()=>{clearTimeout(vt);volSend();setTimeout(()=>{drag=0},1500)};
+function slider(id,path){const el=$(id),lab=$(id+'V');let t=0;
+  el.oninput=()=>{drag=1;lab.textContent=el.value+'%';clearTimeout(t);t=setTimeout(()=>post(),120)};
+  el.onchange=()=>{clearTimeout(t);post();setTimeout(()=>{drag=0},1500)};
+  const post=()=>fetch(X+path+'?v='+el.value,{method:'POST'}).then(r=>r.ok?r.json():null).then(d=>d&&show(d)).catch(()=>{});}
+function show(d){
+  if(d.volume!=null){$('vol').value=d.volume;$('volV').textContent=d.volume+'%'}
+  const sp=d.speaker||{},on=!!sp.connected,box=$('spkBox');
+  $('spk').disabled=!on;box.className='vol top'+(on?'':' off');
+  box.title=on?`${sp.name||'Bluetooth speaker'}: the music`:'Bluetooth speaker not connected (the music plays from the TV)';
+  if(on&&sp.volume!=null){$('spk').value=sp.volume;$('spkV').textContent=sp.volume+'%'}else if(!on)$('spkV').textContent='off';
+}
+function volPoll(){if(drag)return;get(X+'/api').then(d=>{if(!drag)show(d)}).catch(()=>{$('volV').textContent='?'})}
+slider('vol','/api/volume');slider('spk','/api/speaker');
 
+
+// theme: tap the title to switch between the plain page and the CRT tube (remembered on this device)
+try{if(localStorage.getItem('ij-theme')==='crt'||location.hash==='#crt')document.documentElement.classList.add('crt')}catch(e){}
+document.querySelector('h1').onclick=()=>{const on=document.documentElement.classList.toggle('crt');try{localStorage.setItem('ij-theme',on?'crt':'plain')}catch(e){}};
 connect();tick();setInterval(tick,3000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
 </script></body></html>

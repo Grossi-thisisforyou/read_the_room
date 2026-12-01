@@ -947,7 +947,8 @@ def test_family_clips_get_their_own_mistakes_and_are_never_filtered():
     import numpy as np
     eng, clock, duet, audio = duet_engine()
     g = duet.glitch
-    clip = [np.full((36, 64, 3), 120, np.uint8) for _ in range(4)]
+    one = np.random.default_rng(3).integers(40, 200, (36, 64, 3)).astype(np.uint8)   # a real picture is never one flat grey
+    clip = [one.copy() for _ in range(4)]
     g.clips = [list(clip)]
     got = g.take_clip()
     assert got and all((f != clip[0]).any() for f in got)
@@ -1390,10 +1391,48 @@ def test_a_flag_file_while_it_talks_so_the_others_pause(tmp_path):
     assert not flag.exists()                                  # never left behind
 
 
+D_KEYS = ("rooms", "poems", "paintings", "thoughts", "conversations", "friends")
+
+
 def test_control_page_inner_line_shows_the_latest_poem_or_thought(tmp_path):
     eng, _, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"))
-    assert duet.status()["inner"] == {"latest": "", "kind": "", "poems": 0, "thoughts": 0}
+    i0 = duet.status()["inner"]
+    assert (i0["latest"], i0["kind"]) == ("", "") and all(i0[k] == 0 for k in D_KEYS)
     duet._recite(["a stair i keep climbing in my sleep"], 10.0)
     i = duet.status()["inner"]
     assert i["latest"] == "a stair i keep climbing in my sleep" and i["kind"] == "poem" and i["poems"] == 1
     assert "next_poem_min" not in i
+
+
+def test_what_it_made_and_met_is_counted_for_good(tmp_path):
+    """Baby, 2026-12-01: rooms, poems, paintings, thoughts, conversations, friends, saved and there
+    again after every new start. Numbers only."""
+    import json as J
+    from showengine.duet import Tally
+    mood = str(tmp_path / "mood.json")
+    eng, clock, duet, audio = duet_engine(mood_file=mood, poems_dir=str(tmp_path / "p"))
+    duet._recite(["a door that opens onto the same door"], 10.0)
+    duet.tally.add("conversations")
+    duet.tally.files("rooms", ["a.png", "b.png"])
+    duet.tally.files("rooms", ["b.png", "c.png"])              # a was forgotten by the library: it still counts
+    duet.profile = [("q", "k", "t")] * 3
+    duet.tv = "face"
+
+    class P:
+        depth = 2
+    duet.personal = P()
+    duet._count(100.0)
+    duet._count(101.0)                                         # one friend for one visit
+    duet.stop()
+    kept = J.load(open(tmp_path / "counts.json"))
+    assert (kept["poems"], kept["conversations"], kept["rooms"], kept["friends"]) == (1, 1, 3, 1)
+    assert set(kept) == set(Tally.KEYS) | {"seen_rooms", "seen_paintings"}      # nothing else in the file
+    eng2, _, duet2, _ = duet_engine(mood_file=mood, poems_dir=str(tmp_path / "p"))    # a new start
+    assert duet2.status()["inner"]["poems"] == 1 and duet2.status()["inner"]["friends"] == 1
+    duet2.tally.files("rooms", ["c.png"])                      # still there: not counted twice
+    (tmp_path / "p" / "2026-11-30.txt").write_text("\u2014 21:00 · dread · 1\na\n\n\u2014 21:05 · dread · 2\nb\n\n\u2014 21:09 · dread · 3\nc\n\n")
+    duet2._count(5.0)                                          # the poems kept on the Pi before it began to count
+    assert duet2.tally.n["poems"] == 4                         # three older ones and the one of this test
+    duet2._recite(["a window that looks at the other window"], 20.0)
+    assert duet2.tally.n["poems"] == 5
+    assert duet2.tally.n["rooms"] == 3
