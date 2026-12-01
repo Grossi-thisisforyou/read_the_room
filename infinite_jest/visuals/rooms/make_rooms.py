@@ -27,6 +27,7 @@ import json
 import os
 import random
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -191,7 +192,8 @@ def make_one(painter, a, deck, rng):
             "prompt_version": pr["prompt_version"], "seed": seed, "model": painter.name,
             "steps": a.steps, "size": a.size, "grade_strength": a.strength,
             "seconds": round(time.time() - t0, 1), "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "generator": "visuals/rooms/make_rooms.py"}
+            "generator": "visuals/rooms/make_rooms.py",
+            "made_on": socket.gethostname()}      # the show only shows rooms made on its own machine
     with open(os.path.join(room_dir, name + ".json"), "w") as f:
         json.dump(side, f, indent=2)
     os.replace(tmp, os.path.join(room_dir, name + ".png"))      # last: the show sees it complete

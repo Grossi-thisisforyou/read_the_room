@@ -107,6 +107,7 @@ class RoomLibrary:
         self.items: list[tuple[str, dict, float]] = []
         self._t = -1e9
         self.recent: list[str] = []
+        self.made_here_only = True
 
     def _scan(self) -> None:
         if time.monotonic() - self._t < 60:
@@ -124,7 +125,10 @@ class RoomLibrary:
             tags = {}
             try:
                 with open(p[:-4] + ".json") as f:
-                    tags = json.load(f).get("tags") or {}
+                    side = json.load(f)
+                tags = side.get("tags") or {}
+                if self.made_here_only and not made_here(side):
+                    continue                      # Baby, 2026-12-01: everything shown is made on the Pi
                 out.append((p, tags, os.path.getmtime(p)))
             except (OSError, ValueError):
                 continue
@@ -135,6 +139,8 @@ class RoomLibrary:
         return len(self.items)
 
     def fresh(self, since: float) -> str | None:
+        self._scan()
+        allowed = {p for p, _, _ in self.items}
         """A room painted after `since` (wall-clock seconds) and not shown yet: cooked live just now."""
         try:
             names = [n for n in os.listdir(self.dir) if n.endswith(".png") and not n.startswith(".")]
@@ -147,7 +153,7 @@ class RoomLibrary:
                 t = os.path.getmtime(p)
             except OSError:
                 continue
-            if t > best_t and p not in self.recent:
+            if t > best_t and p not in self.recent and (p in allowed or not self.made_here_only):
                 best, best_t = p, t
         if best:
             self._t = -1e9                          # re-read the tags next time
@@ -266,3 +272,97 @@ def duotone(a: np.ndarray, rgb, amount: float = 0.75) -> np.ndarray:
     lum = (a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11).astype(np.uint8)
     out = lut[lum] * amount + a[..., :3].astype(np.float32) * (1.0 - amount)
     return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def made_here(side: dict) -> bool:
+    """Was this picture made on this machine? make_rooms.py writes made_on (the hostname); the
+    first Pi rooms of 2026-11-25 predate that and are known by the Pi's own size (384 px)."""
+    import socket
+    on = side.get("made_on")
+    if on:
+        return on == socket.gethostname()
+    return int(side.get("size") or 0) == 384
+
+
+def mistake(a: np.ndarray, rng: random.Random) -> np.ndarray:
+    """Baby, 2026-12-01: the same image is never shown twice. Each showing gets one to three small
+    mistakes: a row of pixels broken to one colour channel, a patch gone soft, a band slipped
+    sideways, a dead block. Returns a new array."""
+    a = np.array(a, copy=True)
+    h, w = a.shape[:2]
+    for _ in range(rng.randint(1, 3)):
+        kind = rng.choice(("row", "row", "blur", "slip", "dead"))
+        if kind == "row":                                   # one row (or a few) only green, or one channel
+            y, n = rng.randrange(h), rng.choice((1, 1, 2, 3))
+            ch = rng.choice((1, 1, 0, 2))
+            band = a[y:y + n]
+            keep = band[..., ch].copy()
+            band[...] = 0
+            band[..., ch] = np.maximum(keep, 60)
+        elif kind == "blur":                               # an area gone soft
+            bw, bh = rng.randint(w // 10, w // 3), rng.randint(h // 10, h // 3)
+            x, y = rng.randrange(0, w - bw), rng.randrange(0, h - bh)
+            k = max(2, min(bw, bh) // 6)
+            cut = a[y:y + bh - bh % k, x:x + bw - bw % k].astype(np.float32)
+            if cut.size:
+                hh, ww = cut.shape[0] // k, cut.shape[1] // k
+                small = cut.reshape(hh, k, ww, k, 3).mean(axis=(1, 3))
+                a[y:y + hh * k, x:x + ww * k] = np.repeat(np.repeat(small, k, 0), k, 1).astype(np.uint8)
+        elif kind == "slip":                               # a band slipped sideways
+            y, n = rng.randrange(h), rng.randint(2, max(3, h // 40))
+            a[y:y + n] = np.roll(a[y:y + n], rng.randint(-w // 12, w // 12), axis=1)
+        else:                                              # a small dead block
+            bw, bh = rng.randint(4, max(5, w // 30)), rng.randint(4, max(5, h // 30))
+            x, y = rng.randrange(0, w - bw), rng.randrange(0, h - bh)
+            a[y:y + bh, x:x + bw] = a[y:y + bh, x:x + bw] // 6
+    return a
+
+
+class Storm:
+    """Glitch weather (Baby, 2026-12-01: "bursts, like solar storms, then phases without").
+    Long calm phases (about 5 to 30 minutes, never on a schedule), then a storm of 25 to 100 s
+    that gusts: level() rises fast, flickers, falls away. 0 = calm, 1 = the height of a storm.
+    A loud moment in a calm phase can bring the next storm a little closer."""
+
+    def __init__(self, rng: random.Random | None = None, calm=(300.0, 1800.0), storm=(25.0, 100.0)):
+        self.rng = rng or random.Random()
+        self.calm, self.storm = calm, storm
+        self.t0 = 0.0
+        self.start = None
+        self.end = None
+        self.gusts: list = []
+        self.n = 0
+
+    def _plan(self, now: float) -> None:
+        lo, hi = self.calm
+        wait = min(hi, lo + self.rng.expovariate(1.0 / ((hi - lo) / 3.0)))
+        self.start = now + wait
+        self.end = self.start + self.rng.uniform(*self.storm)
+        t, self.gusts = self.start, []
+        while t < self.end:                                  # gusts inside the storm
+            d = self.rng.uniform(1.5, 9.0)
+            self.gusts.append((t, min(self.end, t + d), self.rng.uniform(0.4, 1.0)))
+            t += d + self.rng.uniform(0.3, 6.0)
+
+    def nudge(self, now: float, seconds: float = 20.0) -> None:
+        if self.start is not None and now < self.start - seconds:
+            shift = seconds
+            self.start -= shift
+            self.end -= shift
+            self.gusts = [(a - shift, b - shift, g) for a, b, g in self.gusts]
+
+    def level(self, now: float) -> float:
+        if self.start is None or now > self.end:
+            if self.start is not None:
+                self.n += 1
+            self._plan(now)
+        if now < self.start:
+            return 0.0
+        span = self.end - self.start
+        env = min(1.0, (now - self.start) / 4.0, (self.end - now) / 8.0) * (0.6 + 0.4 * np.sin(np.pi * (now - self.start) / span))
+        g = 0.15
+        for a, b, k in self.gusts:
+            if a <= now <= b:
+                g = k * min(1.0, (now - a) / 0.4, (b - now) / 0.8)
+                break
+        return float(max(0.0, min(1.0, env * g)))

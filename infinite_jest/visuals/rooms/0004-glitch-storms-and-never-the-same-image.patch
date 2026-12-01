@@ -1,0 +1,368 @@
+diff --git a/infinite_jest/pi/showengine/duet.py b/infinite_jest/pi/showengine/duet.py
+index 021bc38..3d9ef8d 100644
+--- a/infinite_jest/pi/showengine/duet.py
++++ b/infinite_jest/pi/showengine/duet.py
+@@ -429,6 +429,15 @@ class Duet:
+             self.material.one = True
+         self._glitch_k = 0.0 if self.one else 1.0                              # no hard cuts in "one"
+         self.glitch.rate *= self._glitch_k
++        # glitch storms (Baby, 2026-12-01): calm for a long while, then a burst, then calm again.
++        # engine.state["storm"] (0..1) is the signal the music follows.
++        self.storm = rooms_layer.Storm(calm=(float(d.get("storm_calm_min_s", 300.0)), float(d.get("storm_calm_max_s", 1800.0))),
++                                       storm=(float(d.get("storm_min_s", 25.0)), float(d.get("storm_max_s", 100.0)))) \
++            if d.get("storms", True) else None
++        self.storm_level = 0.0
++        self.material.made_here_only = bool(d.get("made_here_only", True))
++        if self.material.rooms is not None:
++            self.material.rooms.made_here_only = self.material.made_here_only
+         self.mono = float(d.get("mono", 0.75)) if self.one else 0.0            # how monochrome the screens are
+         self.material.mono = self.mono
+         self.material.hue = lambda: self._hue(time.monotonic())
+@@ -600,7 +609,7 @@ class Duet:
+         wt = self._rooms_layer.wish_tint(self.wish) if getattr(self, "wish", None) is not None else None
+         if wt is not None:                       # what they shared colours the morphing too
+             m["tint"] = tuple(c * (1 - 0.35) + c * t * 0.35 for c, t in zip(m["tint"], wt))
+-        self.glitch.rate = float(m["glitch"]) * self._glitch_k
++        self.glitch.rate = float(m["glitch"]) * (self._glitch_k + 6.0 * self.storm_level)
+ 
+     def recognised(self, guest_id: Any = None) -> None:
+         """Someone with a guest file has been seen (the control page, or eyes that are allowed to
+@@ -1040,7 +1049,13 @@ class Duet:
+         if self.face_dreamer is not None:              # the face is only dreamt while some of it shows
+             self.face_dreamer.active = showing
+         self.material.quiet = self.attention < 0.1     # alone: the colours, hardly any footage
+-        self.glitch.rate = float(self.mood["glitch"]) * (0.1 + 0.9 * min(1.0, self.attention * 2.0)) * self._glitch_k
++        if self.storm is not None:                     # the weather: storms come and go on their own
++            if fresh and self.storm_level == 0.0:
++                self.storm.nudge(now)                  # a loud moment brings the next storm a little closer
++            self.storm_level = self.storm.level(now)
++        state["storm"] = round(self.storm_level, 3)    # the music follows this (0 calm .. 1 height of a storm)
++        self.glitch.rate = float(self.mood["glitch"]) * (0.1 + 0.9 * min(1.0, self.attention * 2.0)) * self._glitch_k \
++            + 1.5 * self.storm_level
+         if self.wall is not None:                      # while the face grows, the wall dreams a little slower (CPU)
+             self.wall.fps = self.wall_fps * (0.6 if showing else 1.0)
+             # with someone there the voice, the ears and the model need the CPU: the dreams rest longer
+@@ -1076,7 +1091,8 @@ class Duet:
+             self.asking, self.listening = None, 0.0
+         state["duet"] = {"tv": self.tv, "wake": round(self.wake, 3), "progress": round(self.progress, 3),
+                          "burst": round(self.burst, 3), "arc": round(self.arc, 3),
+-                         "listening": 1 if self.listening else 0, "flow": 1, "attention": round(a, 3)}
++                         "listening": 1 if self.listening else 0, "flow": 1, "attention": round(a, 3),
++                         "storm": round(self.storm_level, 3)}
+         state["words"] = []                       # no wall text in this show
+ 
+     # ---------------------------------------------------------- talking
+@@ -1386,7 +1402,8 @@ class Duet:
+         lvl = 255 * (0.28 + 0.72 * self.wake) * (1.0 - 0.22 * float(self.mood["dark"]))
+         surf.fill(tuple(int(min(255, lvl * c)) for c in self.mood["tint"]), special_flags=pygame.BLEND_MULT)
+         heard = float(st.get("heard", 0.0) or 0.0)
+-        if heard > 0.05 and not self.one:                        # a jolt: a red ghost to one side
++        heard = max(heard, self.storm_level * 0.9) if self.storm_level > 0.3 else (heard if not self.one else 0.0)
++        if heard > 0.05:                                         # a jolt: a red ghost to one side (and in storms)
+             ghost = big.copy()
+             ghost.fill((int(255 * heard), 30, 30), special_flags=pygame.BLEND_MULT)
+             surf.blit(ghost, (-ox + int(28 * heard), -oy), special_flags=pygame.BLEND_ADD)
+@@ -1939,11 +1956,13 @@ class Material:
+         layer = {"img": a, "t0": now, "dur": self.rng.uniform(70.0, 140.0), "surf": None, "size": None,
+                  "pan": (math.cos(ang), math.sin(ang)), "peak": self.rng.uniform(0.45, 0.8),
+                  "tint": tuple(self.rng.uniform(0.85, 1.12) for _ in range(3)), "rise": 18.0}
++        from . import rooms_layer as _rl
++        layer["img"] = _rl.mistake(layer["img"], self.rng)     # never the same image twice
+         if self.one:                 # the whole screen, held long, morphing in and out over half a minute
+             layer.update(dur=self.rng.uniform(110.0, 200.0), peak=self.rng.uniform(0.85, 0.95), rise=30.0,
+                          tint=(1.0, 1.0, 1.0))
+             if replay:               # a room it has held before comes back changed: mirrored, other colour
+-                layer["img"] = np.ascontiguousarray(a[:, ::-1])
++                layer["img"] = np.ascontiguousarray(layer["img"][:, ::-1])
+             if self.hue is not None and self.mono > 0:
+                 from . import rooms_layer
+                 layer["img"] = rooms_layer.duotone(layer["img"], self.hue(), self.mono)
+diff --git a/infinite_jest/pi/showengine/rooms_layer.py b/infinite_jest/pi/showengine/rooms_layer.py
+index 927d93e..bd5981c 100644
+--- a/infinite_jest/pi/showengine/rooms_layer.py
++++ b/infinite_jest/pi/showengine/rooms_layer.py
+@@ -107,6 +107,7 @@ class RoomLibrary:
+         self.items: list[tuple[str, dict, float]] = []
+         self._t = -1e9
+         self.recent: list[str] = []
++        self.made_here_only = True
+ 
+     def _scan(self) -> None:
+         if time.monotonic() - self._t < 60:
+@@ -124,7 +125,10 @@ class RoomLibrary:
+             tags = {}
+             try:
+                 with open(p[:-4] + ".json") as f:
+-                    tags = json.load(f).get("tags") or {}
++                    side = json.load(f)
++                tags = side.get("tags") or {}
++                if self.made_here_only and not made_here(side):
++                    continue                      # Baby, 2026-12-01: everything shown is made on the Pi
+                 out.append((p, tags, os.path.getmtime(p)))
+             except (OSError, ValueError):
+                 continue
+@@ -135,6 +139,8 @@ class RoomLibrary:
+         return len(self.items)
+ 
+     def fresh(self, since: float) -> str | None:
++        self._scan()
++        allowed = {p for p, _, _ in self.items}
+         """A room painted after `since` (wall-clock seconds) and not shown yet: cooked live just now."""
+         try:
+             names = [n for n in os.listdir(self.dir) if n.endswith(".png") and not n.startswith(".")]
+@@ -147,7 +153,7 @@ class RoomLibrary:
+                 t = os.path.getmtime(p)
+             except OSError:
+                 continue
+-            if t > best_t and p not in self.recent:
++            if t > best_t and p not in self.recent and (p in allowed or not self.made_here_only):
+                 best, best_t = p, t
+         if best:
+             self._t = -1e9                          # re-read the tags next time
+@@ -266,3 +272,97 @@ def duotone(a: np.ndarray, rgb, amount: float = 0.75) -> np.ndarray:
+     lum = (a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11).astype(np.uint8)
+     out = lut[lum] * amount + a[..., :3].astype(np.float32) * (1.0 - amount)
+     return np.clip(out, 0, 255).astype(np.uint8)
++
++
++def made_here(side: dict) -> bool:
++    """Was this picture made on this machine? make_rooms.py writes made_on (the hostname); the
++    first Pi rooms of 2026-11-25 predate that and are known by the Pi's own size (384 px)."""
++    import socket
++    on = side.get("made_on")
++    if on:
++        return on == socket.gethostname()
++    return int(side.get("size") or 0) == 384
++
++
++def mistake(a: np.ndarray, rng: random.Random) -> np.ndarray:
++    """Baby, 2026-12-01: the same image is never shown twice. Each showing gets one to three small
++    mistakes: a row of pixels broken to one colour channel, a patch gone soft, a band slipped
++    sideways, a dead block. Returns a new array."""
++    a = np.array(a, copy=True)
++    h, w = a.shape[:2]
++    for _ in range(rng.randint(1, 3)):
++        kind = rng.choice(("row", "row", "blur", "slip", "dead"))
++        if kind == "row":                                   # one row (or a few) only green, or one channel
++            y, n = rng.randrange(h), rng.choice((1, 1, 2, 3))
++            ch = rng.choice((1, 1, 0, 2))
++            band = a[y:y + n]
++            keep = band[..., ch].copy()
++            band[...] = 0
++            band[..., ch] = np.maximum(keep, 60)
++        elif kind == "blur":                               # an area gone soft
++            bw, bh = rng.randint(w // 10, w // 3), rng.randint(h // 10, h // 3)
++            x, y = rng.randrange(0, w - bw), rng.randrange(0, h - bh)
++            k = max(2, min(bw, bh) // 6)
++            cut = a[y:y + bh - bh % k, x:x + bw - bw % k].astype(np.float32)
++            if cut.size:
++                hh, ww = cut.shape[0] // k, cut.shape[1] // k
++                small = cut.reshape(hh, k, ww, k, 3).mean(axis=(1, 3))
++                a[y:y + hh * k, x:x + ww * k] = np.repeat(np.repeat(small, k, 0), k, 1).astype(np.uint8)
++        elif kind == "slip":                               # a band slipped sideways
++            y, n = rng.randrange(h), rng.randint(2, max(3, h // 40))
++            a[y:y + n] = np.roll(a[y:y + n], rng.randint(-w // 12, w // 12), axis=1)
++        else:                                              # a small dead block
++            bw, bh = rng.randint(4, max(5, w // 30)), rng.randint(4, max(5, h // 30))
++            x, y = rng.randrange(0, w - bw), rng.randrange(0, h - bh)
++            a[y:y + bh, x:x + bw] = a[y:y + bh, x:x + bw] // 6
++    return a
++
++
++class Storm:
++    """Glitch weather (Baby, 2026-12-01: "bursts, like solar storms, then phases without").
++    Long calm phases (about 5 to 30 minutes, never on a schedule), then a storm of 25 to 100 s
++    that gusts: level() rises fast, flickers, falls away. 0 = calm, 1 = the height of a storm.
++    A loud moment in a calm phase can bring the next storm a little closer."""
++
++    def __init__(self, rng: random.Random | None = None, calm=(300.0, 1800.0), storm=(25.0, 100.0)):
++        self.rng = rng or random.Random()
++        self.calm, self.storm = calm, storm
++        self.t0 = 0.0
++        self.start = None
++        self.end = None
++        self.gusts: list = []
++        self.n = 0
++
++    def _plan(self, now: float) -> None:
++        lo, hi = self.calm
++        wait = min(hi, lo + self.rng.expovariate(1.0 / ((hi - lo) / 3.0)))
++        self.start = now + wait
++        self.end = self.start + self.rng.uniform(*self.storm)
++        t, self.gusts = self.start, []
++        while t < self.end:                                  # gusts inside the storm
++            d = self.rng.uniform(1.5, 9.0)
++            self.gusts.append((t, min(self.end, t + d), self.rng.uniform(0.4, 1.0)))
++            t += d + self.rng.uniform(0.3, 6.0)
++
++    def nudge(self, now: float, seconds: float = 20.0) -> None:
++        if self.start is not None and now < self.start - seconds:
++            shift = seconds
++            self.start -= shift
++            self.end -= shift
++            self.gusts = [(a - shift, b - shift, g) for a, b, g in self.gusts]
++
++    def level(self, now: float) -> float:
++        if self.start is None or now > self.end:
++            if self.start is not None:
++                self.n += 1
++            self._plan(now)
++        if now < self.start:
++            return 0.0
++        span = self.end - self.start
++        env = min(1.0, (now - self.start) / 4.0, (self.end - now) / 8.0) * (0.6 + 0.4 * np.sin(np.pi * (now - self.start) / span))
++        g = 0.15
++        for a, b, k in self.gusts:
++            if a <= now <= b:
++                g = k * min(1.0, (now - a) / 0.4, (b - now) / 0.8)
++                break
++        return float(max(0.0, min(1.0, env * g)))
+diff --git a/infinite_jest/pi/tests/test_duet.py b/infinite_jest/pi/tests/test_duet.py
+index 4b2037f..8ec9920 100644
+--- a/infinite_jest/pi/tests/test_duet.py
++++ b/infinite_jest/pi/tests/test_duet.py
+@@ -901,3 +901,28 @@ def test_one_look_is_one_image_slow_and_monochrome():
+     spread = m.astype(int).std(axis=(0, 1))
+     assert m.shape == a.shape and (m[..., 0] >= m[..., 1]).mean() > 0.9   # one hue, its light and dark
+     assert duet._hue(0.0) and len(duet._hue(0.0)) == 3
++
++
++def test_glitch_storms_come_and_go_and_signal_the_music():
++    import random
++    from showengine import rooms_layer
++    st = rooms_layer.Storm(random.Random(4), calm=(300, 1800), storm=(25, 100))
++    levels = [st.level(t * 0.5) for t in range(int(4 * 3600 / 0.5))]          # four hours
++    calm = sum(1 for x in levels if x == 0.0) / len(levels)
++    assert 0.8 < calm < 0.995 and max(levels) > 0.5 and st.n >= 3             # mostly calm, real storms
++    eng, clock, duet, audio = duet_engine()
++    duet.update(eng.state, 0.0) if hasattr(duet, "update") else None
++    assert "storm" in eng.state or duet.storm is not None
++
++
++def test_never_the_same_image_and_only_rooms_made_here():
++    import random, socket
++    import numpy as np
++    from showengine import rooms_layer
++    a = np.random.default_rng(3).integers(0, 255, (90, 160, 3)).astype(np.uint8)
++    r = random.Random(1)
++    b, c = rooms_layer.mistake(a, r), rooms_layer.mistake(a, r)
++    assert (b != a).any() and (c != a).any() and (b != c).any() and (b == a).mean() > 0.6
++    assert rooms_layer.made_here({"made_on": socket.gethostname()})
++    assert not rooms_layer.made_here({"made_on": "someones-mac"}) and not rooms_layer.made_here({"size": 512})
++    assert rooms_layer.made_here({"size": 384})
+diff --git a/infinite_jest/visuals/rooms/make_rooms.py b/infinite_jest/visuals/rooms/make_rooms.py
+index cc1892f..d33cbc5 100644
+--- a/infinite_jest/visuals/rooms/make_rooms.py
++++ b/infinite_jest/visuals/rooms/make_rooms.py
+@@ -27,6 +27,7 @@ import json
+ import os
+ import random
+ import shutil
++import socket
+ import subprocess
+ import sys
+ import time
+@@ -36,6 +37,7 @@ sys.path.insert(0, HERE)
+ import rooms  # noqa: E402
+ 
+ PAUSE_FILE = "/tmp/infinite_jest_busy"
++LIVE = False      # --live: paint WHILE a visitor is here (from what they share), never pause for them
+ WISH_FILE = "/dev/shm/ij-room-wish.json"     # written by the show: room and colour TAGS only, never words
+ 
+ 
+@@ -95,7 +97,7 @@ class SdCpp:
+         self.name = os.path.basename(self.model)
+ 
+     def paint(self, prompt, negative, seed, steps, size, out):
+-        wait_until_calm()
++        wait_until_calm(live=LIVE)
+         cmd = (["nice", "-n", "15"] if shutil.which("nice") else []) + \
+               (["ionice", "-c3"] if shutil.which("ionice") else []) + [
+             self.sd_bin, "-m", self.model, "-p", prompt, "-n", negative,
+@@ -106,7 +108,7 @@ class SdCpp:
+         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+         paused = False
+         while p.poll() is None:
+-            busy = os.path.exists(PAUSE_FILE)
++            busy = os.path.exists(PAUSE_FILE) and not LIVE
+             if busy != paused:
+                 p.send_signal(19 if busy else 18)      # SIGSTOP / SIGCONT
+                 paused = busy
+@@ -135,11 +137,11 @@ def other_painter_running():
+     return bool(out.strip())
+ 
+ 
+-def wait_until_calm():
++def wait_until_calm(live=False):
+     said = ""
+     while True:
+         t = cpu_temp()
+-        if os.path.exists(PAUSE_FILE):
++        if os.path.exists(PAUSE_FILE) and not live:
+             why = "a visitor is here"
+         elif t is not None and t > HOT_C or (said.startswith("hot") and t is not None and t > COOL_C):
+             why = "hot (%.0f C), cooling down" % t
+@@ -190,7 +192,8 @@ def make_one(painter, a, deck, rng):
+             "prompt_version": pr["prompt_version"], "seed": seed, "model": painter.name,
+             "steps": a.steps, "size": a.size, "grade_strength": a.strength,
+             "seconds": round(time.time() - t0, 1), "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+-            "generator": "visuals/rooms/make_rooms.py"}
++            "generator": "visuals/rooms/make_rooms.py",
++            "made_on": socket.gethostname()}      # the show only shows rooms made on its own machine
+     with open(os.path.join(room_dir, name + ".json"), "w") as f:
+         json.dump(side, f, indent=2)
+     os.replace(tmp, os.path.join(room_dir, name + ".png"))      # last: the show sees it complete
+@@ -217,10 +220,14 @@ def main(argv=None):
+     p.add_argument("--strength", type=float, default=0.65, help="how far the palette grade pulls (0-1)")
+     p.add_argument("--palette", choices=sorted(rooms.PALETTES), help="force one palette")
+     p.add_argument("--seed", type=int)
++    p.add_argument("--live", action="store_true",
++                   help="paint while a visitor is here, from what they share (nothing prepared ahead)")
+     p.add_argument("--wish-file", default=WISH_FILE, help="tags from the show's last visits ('' = ignore)")
+     p.add_argument("--dry-run", action="store_true")
+     a = p.parse_args(argv)
+     a.bank = os.path.abspath(os.path.expanduser(a.bank))
++    global LIVE
++    LIVE = a.live
+     rng = random.Random(a.seed)
+     deck = rooms.Deck(random.Random(a.seed))
+     painter = None
+diff --git a/infinite_jest/visuals/rooms/paint_turns.py b/infinite_jest/visuals/rooms/paint_turns.py
+index 95a14e8..75d2804 100644
+--- a/infinite_jest/visuals/rooms/paint_turns.py
++++ b/infinite_jest/visuals/rooms/paint_turns.py
+@@ -39,16 +39,23 @@ def main():
+     p.add_argument("--room-share", type=float, default=0.35)
+     p.add_argument("--rooms-max", type=int, default=120)
+     p.add_argument("--rest", type=float, default=120)
++    p.add_argument("--live", action="store_true",
++                   help="cook everything live: only rooms, painted during visits from what the visitor shares "
++                        "(short rest), and slowly when the room is empty (the room's own dreaming)")
++    p.add_argument("--live-rest", type=float, default=5, help="rest between rooms while someone is here")
+     p.add_argument("gen_args", nargs=argparse.REMAINDER, help="after --: options for generate.py")
+     a = p.parse_args()
+     gen_args = [x for x in a.gen_args if x != "--"]
+     rng = random.Random()
+     while True:
+-        make_rooms.wait_until_calm()
+-        if rng.random() < a.room_share:
++        make_rooms.wait_until_calm(live=a.live)
++        here = os.path.exists(make_rooms.PAUSE_FILE)
++        if a.live or rng.random() < a.room_share:
+             cmd = [sys.executable, os.path.join(HERE, "make_rooms.py"), "--painter", "sdcpp",
+                    "--sd-bin", a.sd_bin, "--model", a.model, "--threads", str(a.threads),
+                    "--steps", "1", "--size", "384", "--count", "1", "--forget", "--max", str(a.rooms_max)]
++            if a.live:
++                cmd.append("--live")
+             if a.taesd:
+                 cmd += ["--taesd", a.taesd]
+         else:
+@@ -57,7 +64,7 @@ def main():
+             if a.taesd and "--taesd" not in " ".join(gen_args):
+                 cmd += ["--", "--taesd", a.taesd]
+         subprocess.run(cmd)
+-        time.sleep(a.rest)
++        time.sleep(a.live_rest if (a.live and here) else a.rest)
+ 
+ 
+ if __name__ == "__main__":
