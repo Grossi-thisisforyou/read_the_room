@@ -52,6 +52,15 @@ WIPE_S = 6.0
 OUT_TRIM = 1.0
 BASE_LEVEL = 0.4          # base and melancholy: 40 % of full scale (speaker volume set to full)
 STORM_LEVEL = 1.1         # a full storm: full scale, the limiter just catching the top
+# Which melancholy and storm (the everyday music is the same in all three):
+#   1 noir      melancholy: lush brass-string pads with seventh and ninth chords, a breathy sax-like
+#               voice, no drums.  storm: hard dark industrial techno, faster, a distorted bass riff, claps.
+#   2 cathedral melancholy: a choir pad, a high pure voice, a soft heartbeat kick.
+#               storm: fast driving techno, rolling offbeat bass, choir stabs.
+#   3 rain      melancholy: slow electric-piano chords in soft rain, a quiet voice.
+#               storm: thunder that grows a hard, faster beat.
+# Overridable with the environment variable IJ_MUSIC_FLAVOR.
+MODE_FLAVOR = 1
 
 
 def _band(harm, seed, lims=(24, 10, 5)):
@@ -87,6 +96,7 @@ def _euclid(k, n, rot):
 
 
 class DeepSynth:
+    FLAVOR = None              # 1, 2 or 3 in the music_a / music_b / music_c modules
     def __init__(self, block=1024, seed=0, volume=0.9, threaded=False, internal=1, helper=True, **_kw):
         self.B = B = max(128, int(block) // 128 * 128)
         self.H = H = B // 2
@@ -140,6 +150,26 @@ class DeepSynth:
         self.thlp = OnePole(2)
         self.thlp2 = OnePole(2)
         self.thmod = 0.0
+        try:
+            self.flavor = int(self.FLAVOR or os.environ.get("IJ_MUSIC_FLAVOR", MODE_FLAVOR))
+        except ValueError:
+            self.flavor = MODE_FLAVOR
+        if self.flavor not in (1, 2, 3):
+            self.flavor = 1
+        self.padsw = 1.0           # pad swell after each melancholy chord (noir)
+        self.lage = 0.0            # age of the current melancholy note (vibrato comes in late)
+        self.brbp = Reso(2, sr=HS)
+        self.leadlp2 = OnePole(2)
+        self.fm1 = Reso(2, sr=HS)  # choir formants (cathedral)
+        self.fm2 = Reso(2, sr=HS)
+        self.fm3 = Reso(2, sr=HS)
+        self.rainlp = OnePole(2)
+        self.gpat = [None] * 16    # the storm bass riff
+        self.grit_cache = {}
+        self.choir = None
+        self.choir_deg = None
+        self.ep_cache = {}
+        self.ep_arp = []
         self.storm = 0.0           # smoothed: up fast, down over several seconds
         self.storm_hit = 0.0       # time to the next noise burst inside a storm
         self._heard_armed = self._burst_armed = True
@@ -410,6 +440,13 @@ class DeepSynth:
     def _third(step):
         return 4 if step >= 100 and step & 1 else 3
 
+    @staticmethod
+    def _seventh(step):
+        """Major seventh on major chords, minor seventh on minor ones and on the dominant (V7)."""
+        if step >= 100 and step & 1 and (step - 100) // 2 != 7:
+            return 11
+        return 10
+
     # melancholy only: a walk through natural minor with its major chords, the Neapolitan and
     # the major dominant; made fresh at every chord, never a fixed progression
     BALLAD = {0: (8, 5, 3, 10, 8), 8: (3, 10, 5, 1, 7), 3: (10, 8, 5, 8),
@@ -476,6 +513,9 @@ class DeepSynth:
         notes = [root - 12, root - 5, root, root + 3, root + 7, root + 1]
         if deg >= 100:                       # ballad: open and warm, the added ninth instead of the rub
             notes = [root - 12, root - 5, root, root + self._third(deg), root + 7, root + 14]
+            if self.flavor in (1, 3):        # noir: sevenths and ninths, the night-city colour
+                notes = [root - 12, root, root + self._third(deg), root + 7, root + self._seventh(deg), root + 14]
+            self.padsw = 0.0
         amps = (0.9, 0.8, 0.7, 0.55, 0.45, 0.22)
         want = {n: a for n, a in zip(notes, amps)}
         for v in range(NV):
@@ -786,7 +826,7 @@ class DeepSynth:
             elif G["shaker"] > 0.01 and s16 % 2 == 1:
                 self._hit(self.s_shaker, off + sw, G["shaker"] * r.uniform(0.25, 0.5), "hat", r.uniform(0.3, 0.7))
         gc = G["clap"] * self.dg
-        if gc > 0.01 and self.clap[s16] and kick_on:
+        if gc > 0.01 and (self.clap[s16] or (self.Ms > 0.4 and s16 in (4, 12))) and kick_on:
             self._hit(self.s_clap, off, gc * 0.55, "clap", 0.5)
         if self.fill and gc > 0.2 and s16 >= 12 and r.random() < 0.35:
             self._hit(self.s_clap, off + sw, gc * r.uniform(0.15, 0.35), "clap", r.uniform(0.35, 0.65))
@@ -800,6 +840,8 @@ class DeepSynth:
             y = self._bass_note(self.bass_root + 12 + iv if self.bass_root < 40 else self.bass_root + iv,
                                 ln * (120.0 / self.bpm))
             self.hits.append([None, y, -int(off), gb * v, "bass", 0.5])
+        if self.Ms > 0.001 or self.Mm > 0.001:
+            self._flavor_step(off, s16, kick_on)
         gs = G["stab"]
         sp = self.stabp[s % 32]
         if gs > 0.01 and sp is not None:
@@ -807,6 +849,136 @@ class DeepSynth:
             if self.dream:
                 kind = max(1, kind)
             self.hits.append([None, self.stabs[kind], -int(off), gs * v, "stab", 0.5])
+
+    def _flavor_step(self, off, s16, kick_on):
+        G = self.g
+        gg = G.get("grit", 0.0)
+        if gg > 0.01 and kick_on:
+            st = self.gpat[s16]
+            if st is not None:
+                iv, ln, v = st
+                y = self._grit_note(self.bass_root + 12 + iv, ln * 60.0 / self.bpm)
+                self.hits.append([None, y, -int(off), gg * v, "bass", 0.5])
+        if self.flavor == 2 and self.Ms > 0.3 and s16 in self.syncop:   # the chord stabs in a 3-3-2 push
+            self.hits.append([None, self.stabs[0], -int(off), 0.4 * self.Ms * (1.1 if s16 == 0 else 0.85), "stab", 0.5])
+        ge = G.get("ep", 0.0)
+        if ge > 0.01 and self.ep_arp and self.ep_arp[0][0] <= s16:
+            _, m, v = self.ep_arp.pop(0)
+            self.hits.append([None, self._ep_note(m), -int(off), ge * v * 0.5, "stab", 0.5])
+
+    def _flavor_bar(self, bar):
+        """Once a bar while a mode is up: new riffs, choir stabs, electric-piano chords."""
+        r, G = self.br, self.g
+        if G.get("grit", 0.0) > 0.01 and (bar % 2 == 0 or all(x is None for x in self.gpat)):
+            self._new_riff()
+        gc = 0.0
+        if self.choir_deg != self.deg and self.flavor == 2 and max(self.Ms, self.Mm) > 0.05:
+            self.choir_deg = self.deg
+            self.jobs.append(self._choir_gen(self.deg))
+        if gc > 0.05 and self.choir is not None and bar % 2 == 0 and r.random() < 0.7:
+            self.hits.append([None, self.choir, 0, 0.55 * gc, "stab", 0.5])
+        if G.get("ep", 0.0) > 0.01 and (bar % 2 == 0 or not self.ep_arp):
+            root = 48 + self.pc + self._deg(self.deg)
+            while root > 55:
+                root -= 12
+            notes = [root - 12, root + self._third(self.deg), root + 7, root + self._seventh(self.deg), root + 14]
+            if r.random() < 0.5:                         # a broken chord, slow, or a soft block chord
+                pos = sorted(r.sample(range(0, 16, 2), len(notes)))
+            else:
+                pos = [0] * len(notes)
+                pos[0] = 0
+            self.ep_arp = [(p, m, r.uniform(0.6, 1.0)) for p, m in zip(pos, notes)]
+
+    syncop = (0, 3, 6, 10, 13)
+
+    def _new_riff(self):
+        """A new storm bass riff, two bars long at most: offbeat sixteenths around the root."""
+        r = self.br
+        pat = [None] * 16
+        if self.flavor == 2:                             # rolling: every offbeat sixteenth
+            for i in range(16):
+                if i % 4:
+                    iv = 0 if r.random() < 0.8 else r.choice((12, 7, 1))
+                    pat[i] = (iv, 0.2, 0.75 + 0.25 * (i % 4 == 2))
+        else:                                            # hard and broken
+            dens = 0.55 if self.flavor == 1 else 0.35
+            for i in range(16):
+                if i % 4 and r.random() < dens + 0.3 * (i % 4 == 2):
+                    iv = r.choice((0, 0, 0, 0, 12, 1, 7, 6, -2))
+                    pat[i] = (iv, r.choice((0.15, 0.2, 0.25, 0.4)), r.uniform(0.7, 1.0))
+        self.gpat = pat
+
+    def _grit_note(self, m, length):
+        """Distorted storm bass at 24 kHz: two detuned saws and a sub, the top closing fast, overdriven."""
+        key = (m, round(length, 2), self.flavor)
+        y = self.grit_cache.get(key)
+        if y is not None:
+            return y
+        n = int(length * HS)
+        t = np.arange(n) / HS
+        f = _hz(m)
+        top = np.exp(-t / (0.035 if self.flavor != 2 else 0.06))
+        y = np.zeros(n)
+        for det in (0.993, 1.007):
+            idx = ((f * det * t) % 1.0 * TS).astype(np.int64)
+            y += TAB_SAW[idx] * top + TAB_SAW[idx + 2 * TS] * (1.0 - top)
+        y += 1.2 * np.sin(TWO_PI * f * 0.5 * t)
+        env = np.minimum(1.0, t / 0.002) * np.exp(-t / (0.5 * length))
+        y = np.tanh(y * env * (3.5 if self.flavor == 1 else 2.2)) * 0.7
+        y[-120:] *= np.linspace(1.0, 0.0, 120)
+        if len(self.grit_cache) > 40:
+            self.grit_cache.clear()
+        self.grit_cache[key] = y
+        return y
+
+    def _choir_gen(self, deg):
+        """A choir chord (cathedral): detuned saws through three vowel formants, made over blocks."""
+        r = self.br
+        root = 48 + self.pc + self._deg(deg)
+        while root > 57:
+            root -= 12
+        notes = [root, root + self._third(deg), root + 7, root + 12, root + 12 + self._third(deg)]
+        n = 1 << 15                                      # ~1.4 s, a power of two for quick filtering
+        t = np.arange(n) / HS
+        env = np.minimum(1.0, t / 0.04) * np.exp(-t / 0.55)
+        out = np.zeros((2, n))
+        for m in notes:
+            f = _hz(m)
+            for c in (0, 1):
+                for det in (0.994, 1.0, 1.006):
+                    idx = ((r.random() + f * det * (1.0 + 0.003 * np.sin(TWO_PI * 5.0 * t + r.random() * 6.0)) * t)
+                           % 1.0 * TS).astype(np.int64) + _bandidx(f * 2.0)
+                    out[c] += TAB_SAW[idx]
+                yield
+        v = np.zeros_like(out)
+        for c in (0, 1):
+            for fc, g in ((700.0, 1.0), (1150.0, 0.6), (2700.0, 0.25)):
+                v[c] += fft_filter(out[c], hp=fc * 0.8, lp=fc * 1.2, sr=HS) * g
+                yield
+        v *= env
+        v[:, -200:] *= np.linspace(1.0, 0.0, 200)
+        self.choir = v / (np.abs(v).max() + 1e-9)
+
+    def _ep_note(self, m):
+        """An electric piano note (rain): a soft FM tine, stereo, cached."""
+        y = self.ep_cache.get(m)
+        if y is not None:
+            return y
+        n = int(2.0 * HS)
+        t = np.arange(n) / HS
+        f = _hz(m)
+        idx = 2.2 * np.exp(-t / 0.35) + 0.4
+        y = np.sin(TWO_PI * f * t + idx * np.sin(TWO_PI * f * t)) * np.exp(-t / 1.3)
+        if f * 14.0 < 10000.0:
+            y += 0.12 * np.sin(TWO_PI * f * 14.0 * t) * np.exp(-t / 0.04)
+        y *= np.minimum(1.0, t / 0.002)
+        y[-300:] *= np.linspace(1.0, 0.0, 300)
+        pan = 0.5 + 0.35 * math.sin(m * 1.7)
+        y = np.stack([y * (1.0 - pan) * 1.4, y * pan * 1.4])
+        if len(self.ep_cache) > 48:
+            self.ep_cache.clear()
+        self.ep_cache[m] = y
+        return y
 
     def _on_bar(self, bar):
         r = self.r
@@ -847,6 +1019,8 @@ class DeepSynth:
             if self.g["kick"] > 0.4 and r.random() < 0.18 and self.drop_bars == 0:
                 self.drop_bars = r.choice((1, 2, 2))
                 self.riser_due = self.drop_bars == 2 or r.random() < 0.5
+        if self.Ms > 0.001 or self.Mm > 0.001:
+            self._flavor_bar(bar)
 
     def _horn_notes(self, root):
         """Root an octave down, the fifth, and the minor third or the octave above: a low brass chord."""
@@ -887,7 +1061,11 @@ class DeepSynth:
                 if best[0] <= 2:
                     p = best[1]
             t0 = 45 + (self.pc + 3) % 12              # the tonic between A2 and G#3; the voice sings an octave up
-            self.lf_t = _hz(t0 + self.mel_oct + p)
+            new = _hz(t0 + self.mel_oct + p)
+            if self.flavor == 1 and (self.la_t == 0.0 or abs(new / self.lf_t - 1.0) > 0.1) and self.br.random() < 0.5:
+                self.lf = new * 0.944                # a scoop up into the note, like a horn player
+            self.lf_t = new
+            self.lage = 0.0
             self.la_t = 1.0
         self.mel_left = dur
 
@@ -1033,7 +1211,10 @@ class DeepSynth:
         Ms, Mm = self.Ms, self.Mm
 
         # tempo: 108 .. 118, slow and heavy, drifting with the mood, only ever gliding
+        fl = self.flavor
         self.t_bpm = 109.0 + 7.0 * self.m_pace + 2.0 * E - 3.0 * D + 6.0 * Ms - 5.0 * Mm
+        if Ms > 0.001 or Mm > 0.001:         # storm picks the beat up; melancholy slows right down
+            self.t_bpm += (12.0, 16.0, 8.0)[fl - 1] * Ms - (9.0, 5.0, 7.0)[fl - 1] * Mm
         self.bpm += (self.t_bpm - self.bpm) * c(30.0)
 
         # how much of each layer; the wall opens when someone is here
@@ -1081,6 +1262,9 @@ class DeepSynth:
             G["rumble"] *= 1.0 - 0.5 * Mm
             G["noise"] *= 1.0 - 0.92 * Mm
             G["lead"] += (0.5 - G["lead"]) * Mm
+        G["grit"] = G["choir"] = G["ep"] = G["rain"] = 0.0
+        if Ms > 0.001 or Mm > 0.001:
+            self._flavor_gains(G, Ms, Mm)
         # events from the room
         if self._ev_burst:
             self._ev_burst = False
@@ -1098,17 +1282,18 @@ class DeepSynth:
         if Sg > 0.15:
             self.storm_hit -= k * (0.5 + 2.5 * Sg)
             if self.storm_hit <= 0.0:          # a gust: a burst of noise, a stutter, sometimes a hole
-                self.storm_hit = r.uniform(0.6, 2.2)
+                self.storm_hit = r.uniform(0.6, 2.2) * (2.0 if self.flavor == 3 else 4.0)
                 if r.random() < 0.35:              # a distant crack, far off and dark
-                    self._hit(self.s_crack, r.randrange(self.B), (0.2 + 0.3 * Sg) * r.uniform(0.5, 1.0), "fx",
+                    self._hit(self.s_crack, r.randrange(self.B),
+                              (0.2 + 0.3 * Sg) * r.uniform(0.5, 1.0) * (1.0 if self.flavor == 3 else 0.5), "fx",
                               r.uniform(0.2, 0.8))
                 # and the thunder rolls in: swells over a moment, rolls away over seconds
                 self.th_t = max(self.th_t, (0.5 + 0.5 * Sg) * r.uniform(0.6, 1.0))
                 self.th_tau = r.uniform(1.8, 4.5)
-                if self.st_left <= 0.0 and r.random() < 0.3 + 0.5 * Sg:
+                if self.st_left <= 0.0 and r.random() < (0.3 + 0.5 * Sg) * (0.5 if self.flavor == 3 else 0.25):
                     self.st_left = r.choice((0.125, 0.25, 0.5)) * 60.0 / self.bpm * r.choice((1, 2))
                     self.st_strong = True
-                if r.random() < 0.15 * Sg:
+                if r.random() < 0.15 * Sg * (1.0 if self.flavor == 3 else 0.3):
                     self.drop_bars = max(self.drop_bars, 1)
         if self.gl_ext:
             self.gl_on_t += k
@@ -1122,6 +1307,60 @@ class DeepSynth:
             if r.random() < lam * k:
                 self.st_left = r.choice((0.5, 1.0)) * 60.0 / self.bpm * r.choice((0.5, 1.0))
                 self.st_strong = r.random() < 0.3
+
+    def _flavor_gains(self, G, Ms, Mm):
+        """The three options for melancholy and storm, on top of the shared mode changes above."""
+        fl = self.flavor
+        if fl == 1:      # noir / hard industrial techno
+            for key in ("kick", "hat", "perc", "ohat", "stab", "bass"):
+                G[key] *= 1.0 - Mm
+            G["dbass"] *= 1.0 - 0.6 * Mm
+            G["pad"] += 0.05 * Mm
+            G["lead"] += 0.1 * Mm
+            G["grit"] = 0.45 * _smooth(Ms, 0.2, 0.7)
+            G["clap"] = max(G["clap"], 0.75 * _smooth(Ms, 0.3, 0.7))
+            G["bass"] *= 1.0 - 0.8 * Ms
+            G["hat"] += (0.6 - G["hat"]) * Ms
+            G["ohat"] *= 1.0 - 0.5 * Ms
+            G["noise"] *= 1.0 - 0.75 * Ms
+            G["dbass"] *= 1.0 - 0.75 * Ms
+            G["rumble"] *= 1.0 - 0.6 * Ms
+            G["sub"] *= 1.0 - 0.6 * Ms
+            G["wall"] += (0.98 - G["wall"]) * Ms
+        elif fl == 2:    # cathedral / fast driving techno
+            G["kick"] = max(G["kick"], 0.32 * Mm) if Ms < 0.2 else G["kick"]
+            for key in ("hat", "perc", "ohat", "stab", "bass"):
+                G[key] *= 1.0 - Mm
+            G["pad"] += 0.06 * Mm
+            G["choir"] = Mm
+            G["stab"] += (0.5 - G["stab"]) * _smooth(Ms, 0.3, 0.8)
+            G["grit"] = 0.45 * _smooth(Ms, 0.2, 0.7)
+            G["clap"] = max(G["clap"], 0.6 * _smooth(Ms, 0.3, 0.7))
+            G["bass"] *= 1.0 - 0.8 * Ms
+            G["hat"] += (0.65 - G["hat"]) * Ms
+            G["noise"] *= 1.0 - 0.7 * Ms
+            G["dbass"] *= 1.0 - 0.75 * Ms
+            G["rumble"] *= 1.0 - 0.6 * Ms
+            G["sub"] *= 1.0 - 0.6 * Ms
+            G["wall"] += (0.95 - G["wall"]) * Ms
+        else:            # rain / thunder that grows a beat
+            for key in ("kick", "hat", "perc", "ohat", "stab"):
+                G[key] *= 1.0 - 0.8 * Mm
+            G["pad"] *= 1.0 - 0.45 * Mm
+            G["lead"] *= 1.0 - 0.45 * Mm
+            G["ep"] = Mm
+            G["rain"] = Mm
+            # the storm breathes in waves: half time, then the full floor, then everything doubled
+            wv = 0.5 + 0.5 * math.sin(TWO_PI * self.time / 36.0 + self.seed % 7)
+            if Ms > 0.3:
+                G["half"] = wv < 0.25
+                G["hat16"] = max(G.get("hat16", 0.0), wv)
+                G["clap"] = max(G["clap"], 0.6 * _smooth(wv, 0.35, 0.7) * Ms)
+                G["perc"] += (0.6 * wv - G["perc"]) * Ms
+                G["ohat"] *= wv
+            G["grit"] = 0.3 * _smooth(Ms, 0.4, 0.9) * (0.3 + 0.7 * wv)
+            G["noise"] *= 1.0 - 0.5 * Ms
+            G["dbass"] *= 1.0 - 0.5 * Ms
 
     def _burst(self):
         """The show's crest: the kick drops away for a bar, a riser, then it slams back."""
@@ -1245,6 +1484,8 @@ class DeepSynth:
             age = np.where(self.arh >= o, self.arh - o, age)
         self.kage = float(age[-1]) + 2.0
         depth = 0.55 * G["kick"] * (1.0 - 0.5 * D) * (1.0 - 0.8 * self.Mm)   # a ballad does not pump
+        if self.Ms > 0.001:                          # storm: the kick owns the low end
+            depth += (0.9 * G["kick"] - depth) * self.Ms
         kenv = np.exp(-age / (0.16 * SR))
         duck = 1.0 - depth * kenv
 
@@ -1281,7 +1522,16 @@ class DeepSynth:
         else:
             pad = np.zeros((2, H))
         fc = 260.0 * 2.5 ** warm * (0.6 + 1.0 * E + 0.6 * D) * 2.0 ** (1.2 * self.sy)
-        pad = self.padlp.glide(pad, min(6000.0, max(120.0, fc)), 0.8, "lp")
+        Mm, flv = self.Mm, self.flavor
+        if Mm > 0.001 and flv == 1:            # noir: the brass-string pad opens slowly on every chord
+            self.padsw += (1.0 - self.padsw) * (1.0 - math.exp(-k / 2.2))
+            fc *= 1.0 + Mm * (0.8 + 2.6 * self.padsw)
+        pad = self.padlp.glide(pad, min(6000.0, max(120.0, fc)), 0.8 + 1.2 * Mm * (flv == 1), "lp")
+        gch = G.get("choir", 0.0)
+        if gch > 0.001:                       # cathedral: the pad sings on an open vowel
+            v = (self.fm1.glide(pad, 720.0, 4.0, "bp") + 0.6 * self.fm2.glide(pad, 1150.0, 5.0, "bp")
+                 + 0.3 * self.fm3.glide(pad, 2650.0, 6.0, "bp"))
+            pad = pad * (1.0 - 0.7 * gch) + v * 2.2 * gch
         pad *= self._rg("pad", G["pad"]) * duck
 
         # ---- the dream line ----
@@ -1292,6 +1542,11 @@ class DeepSynth:
             f1 = f0 + (self.lf_t - f0) * (1.0 - math.exp(-k / (0.08 + 0.07 * self.Mm)))
             self.lf = f1
             vib = 1.0 + (0.004 + 0.004 * self.Mm) * math.sin(TWO_PI * (5.1 - 0.4 * self.Mm) * t) * min(1.0, self.la * 1.5)
+            if Mm > 0.001 and flv != 3:        # the voice: vibrato blooms late on long notes
+                self.lage += k
+                bloom = min(1.0, max(0.0, self.lage - 0.35) / 0.8)
+                vr, vd = (4.7, 0.010) if flv == 1 else (4.3, 0.007)
+                vib = 1.0 + (0.002 + vd * bloom * Mm) * math.sin(TWO_PI * vr * t)
             fr = np.array([0.997, 1.003]) * vib
             fl = (f0 + (f1 - f0) * self.ramph)
             phs = self.lph[:, None] + fr[:, None] * np.cumsum(fl * m1) / HS
@@ -1299,7 +1554,18 @@ class DeepSynth:
             b = _bandidx(f1)
             li = ((phs % 1.0) * TS).astype(np.int64) + b
             lead = TAB_SOFT[li] * self._rg("lead", G["lead"] * self.la)
-            lead = self.leadlp.process(lead, lp_coef(700.0 + 1000.0 * warm + 600.0 * self.sy + 900.0 * self.Mm, HS))
+            if Mm > 0.001 and flv == 1:        # noir: a reedy, breathy horn of a voice
+                gl_ = self._rg("lead", G["lead"] * self.la)
+                lead = lead * (1.0 - 0.4 * Mm) + TAB_SAW[li] * gl_ * 0.35 * Mm
+                o3 = (int(t * 997.0) * 4099) % ((1 << 17) - H)
+                br = self.brbp.glide(_NOISE[:, o3:o3 + H], min(5000.0, f1 * 2.0), 1.5, "bp")
+                lead = lead + br * gl_ * 0.35 * Mm * (0.6 + 0.4 * (self.lage < 0.3))
+                lead = self.leadlp.process(lead, lp_coef(1400.0 + 800.0 * min(1.0, self.lage), HS))
+                lead = self.leadlp2.process(lead, lp_coef(2600.0, HS))
+            elif Mm > 0.001 and flv == 2:      # cathedral: a pure high voice
+                lead = self.leadlp.process(lead, lp_coef(1100.0 + 300.0 * warm, HS))
+            else:
+                lead = self.leadlp.process(lead, lp_coef(700.0 + 1000.0 * warm + 600.0 * self.sy + 900.0 * self.Mm, HS))
         elif self.la <= 1e-3:
             self.la = 0.0
 
@@ -1326,6 +1592,8 @@ class DeepSynth:
             y = self.dblp.glide(y[None], dfc, 1.6, "lp")[0]
             y = np.tanh(y * (2.2 + 7.0 * self.storm))   # harmonics on small speakers; in a storm it tears
             pump = 1.0 - 0.75 * G["kick"] * kenv * (1.0 - 0.8 * self.Mm)        # it breathes around the kick
+            if self.Ms > 0.001:
+                pump = pump - 0.2 * self.Ms * G["kick"] * kenv
             dbass = y * gdb * pump
         else:
             dbass = 0.0
@@ -1378,11 +1646,18 @@ class DeepSynth:
         roar = self.nlp.process(nz, lp_coef(240.0 + 300.0 * E, HS)) * 2.2
         Sg = self.storm
         gn = self._rg("noise", G["noise"] * (1.0 + 1.5 * Sg))
-        noise = (band * (0.9 + 0.6 * math.sin(TWO_PI * t / 29.0)) * (1.0 - 0.55 * Sg) + roar * (1.0 + 1.5 * Sg)) * gn
+        noise = (band * (0.9 + 0.6 * math.sin(TWO_PI * t / 29.0)) * (1.0 - 0.55 * Sg) + roar * (1.0 + (0.0 if self.flavor == 3 else -0.6) * Sg)) * gn
         crk = 3.0 + 40.0 * self.m_glitch * E + 30.0 * self.shake + 150.0 * Sg
         hit = self.rng.random((2, H)) < (crk / HS)
         if hit.any():
             noise = noise + hit * self.rng.uniform(-1.0, 1.0, (2, H)) ** 3 * (0.5 * gn + 0.02 * (1.0 - 0.9 * self.Mm))
+        grn = G.get("rain", 0.0)
+        if grn > 0.001:                       # rain: soft hiss with drops on the window
+            o4 = (o + 70000) % ((1 << 17) - H)
+            rz = _NOISE[:, o4:o4 + H]
+            rz = rz - self.rainlp.process(rz, lp_coef(1800.0, HS))
+            drops = (self.trng.random((2, H)) < 25.0 / HS) * self.trng.uniform(-1.0, 1.0, (2, H)) * 0.6
+            noise = noise + (rz * 0.007 + drops * 0.05) * grn
         # thunder: low rolling noise under the storm, swelling on each gust
         self.th += (self.th_t - self.th) * (1.0 - math.exp(-k / 0.25)) if self.th_t > self.th else 0.0
         self.th_t *= math.exp(-k / self.th_tau)
@@ -1393,8 +1668,9 @@ class DeepSynth:
             tz = self.thlp.process(_NOISE[:, o2:o2 + H], lp_coef(110.0, HS))
             tz = self.thlp2.process(tz, lp_coef(90.0, HS))
             self.thmod += (self.trng.random() - self.thmod) * 0.08
-            tamp = (0.15 * Sg + self.th) * (0.5 + self.thmod) * 14.0
-            low_th = np.tanh(tz * tamp * 6.0) * 0.5 * min(1.0, 3.0 * Sg + self.th)
+            tamp = (0.15 * Sg + self.th) * (0.5 + self.thmod) * 14.0 * (0.6 if self.flavor != 3 else 1.0)
+            low_th = np.tanh(tz * tamp * 3.0) * 0.5 * min(1.0, 3.0 * Sg + self.th) * (0.12, 0.12, 0.45)[self.flavor - 1]
+            low_th = low_th * duck
         else:
             low_th = None
         noise *= 0.7 + 0.3 * duck
@@ -1415,6 +1691,8 @@ class DeepSynth:
             vin += lead * 0.7
             dly = dly + (lead[0] + lead[1]) * 0.45
         t60 = 3.0 + 6.0 * D + 2.0 * warm
+        if self.Mm > 0.001:
+            t60 += (5.0, 6.0, 2.0)[self.flavor - 1] * self.Mm
         mix += self.hall.process(vin, t60, 0.35) * self._rg("wet", 0.38 + 0.3 * D)
         beat_s = 60.0 / self.bpm
         mix += self.delay.process(dly * 0.5, int(self.delay_beats * beat_s * HS), 0.42 + 0.2 * D, 4200.0) * 0.5
@@ -1475,7 +1753,7 @@ class DeepSynth:
             if n < B:
                 cr = np.concatenate([cr, mix[:, n:]], axis=1)
             cr = np.round(cr / q) * q
-            w = min(1.0, (self.storm - 0.2) * 1.6) * 0.5
+            w = min(1.0, (self.storm - 0.2) * 1.6) * (0.25, 0.25, 0.35)[self.flavor - 1]
             mix = mix * (1.0 - w) + self.crlp.process(cr, lp_coef(1500.0 + 2500.0 * (1.0 - self.storm))) * w
 
         # ---- master ----

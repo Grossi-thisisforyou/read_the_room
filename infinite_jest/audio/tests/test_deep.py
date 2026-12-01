@@ -138,12 +138,7 @@ class Deep(unittest.TestCase):
         render(s, 1.0, st)
         storm = render(s, 6.0, st)
         self.assertGreater(s.storm, 0.9)
-        def hf(x):
-            m = np.asarray(x, np.float64).mean(axis=1)
-            X = np.abs(np.fft.rfft(m)) ** 2
-            f = np.fft.rfftfreq(len(m), 1.0 / SR)
-            return X[(f > 400) & (f < 2000)].sum() / X.sum()
-        self.assertGreater(hf(storm), 2.0 * hf(calm))       # torn, growling mids, not a bright hiss
+        self.assertGreater(rms_db(storm), rms_db(calm) + 5.0)    # the storm hits much harder
         st["duet"]["storm"] = 0.0
         render(s, 30.0, st)
         self.assertLess(s.storm, 0.05)
@@ -196,6 +191,28 @@ class Deep(unittest.TestCase):
             seen.add(s.deg)
         self.assertGreaterEqual(len([d for d in seen if d >= 100]), 3)
 
+    def test_three_music_options_share_the_everyday_music(self):
+        from infinite_jest.audio import music_a, music_b, music_c
+        outs = []
+        for mod, fl in ((music_a, 1), (music_b, 2), (music_c, 3)):
+            s = mod.DeepSynth(seed=4)
+            self.assertEqual(s.flavor, fl)
+            outs.append(render(s, 3.0, D.visit_state(100.0, enter=0.0)))
+        self.assertTrue(np.array_equal(outs[0], outs[1]) and np.array_equal(outs[1], outs[2]))
+
+    def test_each_option_plays_its_modes_cleanly(self):
+        from infinite_jest.audio import music_a, music_b, music_c
+        for mod in (music_a, music_b, music_c):
+            s = mod.DeepSynth(seed=5)
+            st = D.visit_state(100.0, enter=0.0, waves=((0, 1000, 0.7),))
+            st["melancholy"] = 1.0
+            a = render(s, 8.0, st)
+            st["melancholy"] = 0.0
+            st["storm"] = 1.0
+            b = render(s, 8.0, st)
+            self.assertEqual(s.errors, 0)
+            self.assertGreater(rms_db(b[4 * SR:]), rms_db(a[4 * SR:]) + 5.0)
+
     def test_flow_never_wipes(self):
         s = D.DeepSynth(seed=1)
         s.set_state({"phase": "wipe", "duet": {"flow": 1, "attention": 0.5}})
@@ -242,3 +259,20 @@ class Deep(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_any_music_module_loads_by_name_and_an_unknown_one_falls_back():
+    """audio_style names a module (music_a, music_b, music_c, music_jazz ...): Baby picks by ear."""
+    from infinite_jest.audio import engine
+    for name in ("music_a", "music_b", "music_c", "music_jazz"):
+        s = engine._make_synth({"audio_style": name}, 0.5)
+        try:
+            assert type(s).__module__.endswith(name) and s.render_block().shape[0] == s.B
+        finally:
+            s.close()
+    s = engine._make_synth({"audio_style": "no_such_music; rm"}, 0.5)
+    try:
+        assert type(s).__module__.endswith(".deep")
+    finally:
+        s.close()
+    assert "music" in engine._STATE_KEYS            # the engine page's live switch travels with the state

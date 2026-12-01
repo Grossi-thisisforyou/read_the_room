@@ -22,6 +22,10 @@ VERBS = {
     "grief": ["i have lost", "i still set a place for", "i keep turning towards", "i buried"],
     "restlessness": ["i cannot stay with", "i keep leaving", "i walked past", "i am already beyond"],
     "anger": ["i will not forgive", "i am done with", "i bit down on", "i slammed the door on"],
+    "absorption": ["i cannot stop looking at", "i have forgotten everything but", "i went all the way into", "i am still inside"],
+    "doubt": ["i am not sure i felt", "i keep checking", "i cannot prove", "i may have imagined"],
+    "tenderness": ["i would keep safe", "i am careful with", "i already miss", "i held, for a moment,"],
+    "vertigo": ["i could fall into", "i am holding still before", "i see every way out of", "i am dizzy with"],
 }
 THINGS = [
     "someone i have not met", "a room i was never in", "the face you had before this one",

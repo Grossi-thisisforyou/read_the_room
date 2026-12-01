@@ -34,8 +34,10 @@ def duet_engine(**cfg):
     audio = SayLog()
     eng, clock, sent = make_engine(audio=audio)
     import tempfile
-    eng.cfg["duet"] = {"models_dir": "/nonexistent", "guest": "", "mood": "calm", "footage_dirs": [],
-                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0, "talking_flag": "", "greet_first": False, "mood_drift_max_s": 0, "melancholy": False,
+    _tmp = tempfile.mkdtemp()
+    eng.cfg["duet"] = {"dials_file": os.path.join(_tmp, "dials.json"), "choices_file": os.path.join(_tmp, "choices.json"),
+                       "models_dir": "/nonexistent", "guest": "", "mood": "calm", "footage_dirs": [],
+                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0, "talking_flag": "", "greet_first": False, "mood_drift_max_s": 0, "melancholy": False, "model_watch": False, "pace_levels": False, "dials": {"mood_chaos": 0},
                        "mood_file": os.path.join(tempfile.mkdtemp(), "mood.json"), **cfg}
     eng.machine.cfg.release_time, eng.machine.cfg.wipe_time, eng.machine.cfg.max_visit = 40.0, 8.0, 1e9
     duet = Duet(eng.cfg, eng)
@@ -564,7 +566,7 @@ def test_a_stranger_shapes_the_show_by_answering_and_nothing_is_kept():
             run(eng, clock, 0.1, HERE_DATA)
     assert len(duet.profile) == 4 and all(k == "none" for _, k, _ in duet.profile)
     assert duet.mood["dark"] > day["dark"] + 0.15 and duet.mood["warm"] < day["warm"]
-    assert eng.state["mood"]["dark"] == duet.mood["dark"]             # the music gets it
+    assert eng.state["mood"]["dark"] == round(duet._body("dark"), 3)    # the music gets it (as strong as the mood dial says)
     # now they type an answer on the phone: the words reach the model and come back on the TV
     for _ in range(1500):
         run(eng, clock, 0.1, HERE_DATA)
@@ -1445,7 +1447,11 @@ def test_what_it_made_and_met_is_counted_for_good(tmp_path):
 
 def test_the_picture_is_as_calm_as_before_unless_more_glitches_is_asked_for():
     eng, clock, duet, audio = duet_engine()
-    assert duet._glitch_k == 0.0 and duet._storm_glitch == 1.5 and duet.storm.calm == (1800.0, 5400.0)   # about once an hour
+    # Baby after the night test: "a little more glitches, not too much": a dial, a little above none
+    assert duet._glitch_k == 0.12 and duet._storm_glitch == 1.5 and duet.storm.calm == (1800.0, 5400.0)   # about once an hour
+    eng.control_hooks["dial"]("glitches=calm")
+    duet._apply_dials()
+    assert duet._glitch_k == 0.08
     eng, clock, duet, audio = duet_engine(more_glitches=True)
     assert duet._glitch_k == 0.3 and duet._storm_glitch == 3.0 and duet.storm.calm == (120.0, 600.0)
 
@@ -1555,7 +1561,8 @@ def test_it_says_hello_first_a_moment_after_someone_has_come_in():
 
 
 def test_a_room_at_once_and_the_hello_after_half_a_minute_to_a_minute():
-    """Baby, 2026-12-01: "the hello comes only after 30 sec to 1 min so people can take in the room, always"."""
+    """Baby, 2026-12-01: the hello comes only after they have taken in the room; after the night test:
+    "the beginning was a bit long, maybe 20 to 40 sec is enough"."""
     import random
     eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange", greet_first=True)
     offered = []
@@ -1565,13 +1572,13 @@ def test_a_room_at_once_and_the_hello_after_half_a_minute_to_a_minute():
     for _ in range(40):
         duet._feel_the_entrance()
         waits.append(duet.greet_after)
-    assert len(offered) == 40 and all(30.0 <= a <= 60.0 for a in waits) and max(waits) - min(waits) > 10.0
+    assert len(offered) == 40 and all(20.0 <= a <= 40.0 for a in waits) and max(waits) - min(waits) > 10.0
     duet.words.openers = ["oh. hello. who are you?"]
     run(eng, clock, 2, HERE_DATA)
     assert len(offered) == 41                                  # the room comes up as they come in
-    run(eng, clock, 27, HERE_DATA)
-    assert audio.said == []                                    # half a minute: not a word yet
-    run(eng, clock, 34, HERE_DATA)
+    run(eng, clock, 17, HERE_DATA)
+    assert audio.said == []                                    # not a word yet
+    run(eng, clock, 24, HERE_DATA)
     assert audio.said == ["oh. hello. who are you?"]
 
 
@@ -1625,7 +1632,7 @@ def test_engine_page_buttons_mood_poem_restart(tmp_path):
     run(eng, clock, 60, EMPTY)
     assert abs(duet.day_mood["dark"] - target) < 1e-6
     said = []
-    duet.words.recite = lambda *a, **k: setattr(duet.words, "poem", ["a hallway that forgot which way it faced"])
+    duet.bard.recite = lambda *a, **k: setattr(duet.bard, "poem", ["a hallway that forgot which way it faced"])
     eng.control_hooks["poem"]()
     run(eng, clock, 3, HERE_DATA)                              # also with someone there
     assert audio.said and "a hallway that forgot which way it faced" in audio.said[-1]
@@ -1649,7 +1656,7 @@ def test_the_mood_drifts_and_someone_coming_in_can_change_it(tmp_path):
     eng2.handle(P.make(P.CONTROL, {"cmd": "seen", "arg": {"text": "grey coat", "expression": "sad"}}), "control")
     run(eng2, clock2, 60, HERE_DATA)
     now = duet2.status()["tagesform"]
-    assert now != was and now in ("grief", "longing", "numbness")
+    assert now != was and now in ("grief", "longing", "numbness", "tenderness")
 
 
 def test_a_question_from_the_person_gets_a_real_answer_first(monkeypatch):
@@ -1715,19 +1722,29 @@ def test_an_encounter_that_went_deep_ends_with_a_storm_a_poem_and_a_goodbye(tmp_
     duet.personal = Deep()
     duet.profile = [("q", "long", "my mother's kitchen in bergen"), ("q", "long", "i never said goodbye to her")]
     duet.motifs = ["kitchen", "sea"]
-    duet.fare.poem_for_them = lambda mood, told, motifs=None: (
+    duet._pace_free = True
+    eng.control_hooks["dial"]("level3_stay=20")
+    duet.fare.poem_for_them = lambda mood, told, motifs=None, lines=5: (
         setattr(duet.fare, "poem", ["you carried a kitchen across the sea", "nobody thanked you for the weight"]) or True)
     byes = []
 
-    def goodbye(mood, told, avoid=None):
+    def goodbye(mood, told, avoid=None, words=38):
         byes.append(list(told))
         duet.words.said_back = "thank you. i need to work through this. i felt seen, not alone. that is rare. thank you."
         return True
     duet.words.goodbye = goodbye
     duet.words.reply = lambda *a, **k: False
     run(eng, clock, 20, HERE_DATA)
-    assert duet._arc and duet._arc["stage"] == "storm" and max(eng.state["storm"] for _ in [0]) >= 0.0
-    assert offered                                              # rooms are brought up, leaning on what was said
+    assert duet._arc and duet._arc["stage"] == "deep"           # level 3: they talk there for a while first
+    assert duet.status()["phase_now"] == "level3"
+    for _ in range(80):
+        run(eng, clock, 1, HERE_DATA)
+        if duet._arc["stage"] == "storm":
+            break
+    assert duet._arc["stage"] == "storm" and duet.status()["phase_now"] == "storm"
+    run(eng, clock, 20, HERE_DATA)
+    assert eng.state["storm"] > 0.3
+    assert offered                                              # pictures come quickly, leaning on what was said
     n0 = len(audio.said)
     run(eng, clock, 420, HERE_DATA)
     new = audio.said[n0:]

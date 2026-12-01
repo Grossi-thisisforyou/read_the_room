@@ -138,6 +138,7 @@ class Hub:
         app.router.add_get("/status", self.get_status)
         app.router.add_get("/machine", self.get_machine)
         app.router.add_get("/", self.get_control)
+        app.router.add_get("/page/{name}", self.get_control)
         if PHONE_DIR.is_dir():
             app.router.add_static("/phone/", PHONE_DIR, show_index=False)
         return app
@@ -220,6 +221,15 @@ class Hub:
         return web.json_response({**m, "version": VERSION}, headers={"Cache-Control": "no-store"})
 
     async def get_control(self, request: web.Request) -> web.Response:
+        # the three windows Baby chooses from (2026-12-01): /page/a, /page/b, /page/c show each one;
+        # "/" shows the chosen one (control command "page", remembered), else the usual page
+        name = request.match_info.get("name") or str(getattr(self.engine, "page_choice", "") or "")
+        if name and all(c.isalnum() or c in "-_" for c in name) and len(name) <= 12:
+            page = CONTROL_PAGE.with_name("control-%s.html" % name)
+            if page.exists():
+                return web.FileResponse(page, headers={"Cache-Control": "no-store"})
+            if request.match_info.get("name"):
+                return web.Response(status=404, text="no such page")
         if CONTROL_PAGE.exists():
             return web.FileResponse(CONTROL_PAGE)
         return web.Response(text="Infinite Jest engine running. See /status.")

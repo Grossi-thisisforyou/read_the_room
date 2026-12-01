@@ -32,7 +32,7 @@ _CFG_KEYS = ("audio_device", "audio_sink", "audio_latency_ms", "audio_seed",
              "audio_style", "audio_music_device")
 _STATE_KEYS = ("visitor_id", "phase", "scene", "intensity", "palette", "tempo", "hook",
                "ocean", "phase_t", "tilt", "tilt_energy", "shake", "steer", "hinge",
-               "mood", "duet", "heard", "glitch", "storm", "melancholy")
+               "mood", "duet", "heard", "glitch", "storm", "melancholy", "music")
 _SENSOR_KEYS = ("steer", "tilt", "tilt_energy", "shake", "accel")
 
 
@@ -95,7 +95,16 @@ def _make_synth(cfg, volume):
         from .deep_surge import DeepSynth
         return DeepSynth(seed=seed, volume=volume, threaded=True)
     if style != "deep":
-        print("[audio] unknown audio_style %r; using deep" % (style,), file=sys.stderr)
+        # any other music lives in its own module here (music_a.py, music_b.py, ...) with a class
+        # DeepSynth: audio_style names the module. So a new music is a file, not a new program.
+        try:
+            import importlib
+            if not style.replace("_", "").isalnum():
+                raise ImportError(style)
+            mod = importlib.import_module("." + style, __package__)
+            return mod.DeepSynth(seed=seed, volume=volume, threaded=True)
+        except Exception as e:
+            print("[audio] audio_style %r could not be loaded (%s: %s); using deep" % (style, type(e).__name__, e), file=sys.stderr)
     from .deep import DeepSynth
     return DeepSynth(seed=seed, volume=volume, threaded=True)
 
@@ -107,6 +116,7 @@ def _worker(cfg, q_state, q_sensor, stop_ev, wipe_ev, incarnation=0, vol_val=Non
     gain = float(cfg.get("master_gain", 1.0))
     vol = _volume(cfg)
     synth = _make_synth(cfg, vol * gain)
+    style_now = str(cfg.get("audio_style", "deep") or "deep").strip().lower()
     sys.setswitchinterval(0.002)     # if the sample helper falls back to a thread, keep its GIL slices short
     retry_s = float(cfg.get("audio_retry_s", 7.0))
     want_real = str(cfg.get("audio_sink", "auto")).lower() != "null"
@@ -125,6 +135,19 @@ def _worker(cfg, q_state, q_sensor, stop_ev, wipe_ev, incarnation=0, vol_val=Non
         while not stop_ev.is_set():
             st = _drain(q_state)
             if st is not None:
+                want = str(st.get("music") or "").strip().lower()
+                if want and want != style_now:               # another music was chosen on the engine page: swap, live
+                    style_now = want
+                    try:
+                        new = _make_synth(dict(cfg, audio_style=want), vol * gain)
+                        if getattr(new, "B", synth.B) == synth.B:
+                            old, synth = synth, new
+                            old.close()
+                            print("[audio] music: %s" % want, file=sys.stderr)
+                        else:
+                            new.close()
+                    except Exception as e:
+                        print("[audio] music %r not started (%s)" % (want, e), file=sys.stderr)
                 synth.set_state(st)
             se = _drain(q_sensor)
             if se is not None:
