@@ -41,13 +41,13 @@ SHY = ["hi", "tom", "fine", "i do not know", "ok", "i would rather not say", "ma
 
 
 def visit(lines, big=True, mind=True, minutes=13.0, seed=1, gap=(9.0, 16.0), leave_at=None, dials=(), tmp=None,
-          small_s=2.0, large_s=7.0):
+          small_s=2.0, large_s=7.0, in_talk=False):
     """One visit. Returns (duet, log): log is a list of (seconds since they came in, what, detail)."""
     import tempfile
     tmp = tmp or tempfile.mkdtemp()
     eng, clock, duet, audio = duet_engine(
         guest="", talk_start="hello", talk_mode="exchange", turn_taking=True, greet_first=True, pace_levels=True,
-        melancholy=True, big_model_url="http://127.0.0.1:9/big" if big else "",
+        melancholy=True, big_in_talk=in_talk, big_model_url="http://127.0.0.1:9/big" if big else "",
         mind_model_url="http://127.0.0.1:9/mind" if mind else "",
         mood_file=os.path.join(tmp, "mood.json"), poems_dir=os.path.join(tmp, "p"),
         dials_file=os.path.join(tmp, "dials.json"), choices_file=os.path.join(tmp, "choices.json"))
@@ -133,6 +133,13 @@ def visit(lines, big=True, mind=True, minutes=13.0, seed=1, gap=(9.0, 16.0), lea
         duet.words.said_back = "thank you. i have to go through this by myself now. i was seen. thank you."
         return True
     duet.words.goodbye = goodbye
+
+    def late_goodbye(mood, told, avoid=None, words=38):
+        log.append((at(), "goodbye being written", "on %s" % duet.fare.url.rsplit("/", 1)[-1]))
+        duet.fare.busy = True
+        later(20.0, duet.fare, said_back="thank you. i have to go through this by myself now. i was seen. thank you.")
+        return True
+    duet.fare.goodbye = late_goodbye
     flashes = []
     duet.material.flash = lambda img, hold=6.0: flashes.append(at())
     duet._compose = lambda: "picture"
@@ -211,9 +218,15 @@ def test_an_open_person_gets_the_whole_arc_in_about_ten_minutes():
     assert when(log, "PHASE", "after")                               # and then no cut: the visit goes on
     assert when(log, "mind gathers") and when(log, "mind gathers")[0] < when(log, "level", 3)[0]
     assert when(log, "poem being written")[0] < storm + 5.0          # the poem is on its way before the storm ends
-    assert any(d.startswith("on mind") for t, w, d in log if w in ("poem being written",))
-    assert when(log, "LARGE answers a question")                     # questions go to the larger model
-    assert when(log, "small answers")                                # and the quick one keeps the light turns
+    # quick and organic first (measured on the Pi: the larger voice needs 25 to 55 s to its first word):
+    # the small voice talks alone, the larger models write the poem and the goodbye, where a pause is fine
+    assert any(d.startswith("on big") for t, w, d in log if w in ("poem being written",))
+    assert any(d == "on big" for t, w, d in log if w == "goodbye being written")
+    assert not when(log, "LARGE answers") and not when(log, "LARGE answers a question")
+    assert when(log, "small answers") and when(log, "small answers a question")
+    duet2, log2 = visit(OPEN, in_talk=True)                          # [duet] big_in_talk = true: as before
+    assert when(log2, "LARGE answers a question") and when(log2, "small answers")
+    assert any(d.startswith("on mind") for t, w, d in log2 if w in ("poem being written",))
 
 
 def test_a_shy_person_is_never_pushed_to_level_3_and_gets_no_storm():
@@ -418,3 +431,26 @@ def test_what_it_says_can_be_read_in_the_projection():
     duet.wall_words = False
     duet._draw_said(b, 103.0)
     assert pygame.surfarray.array3d(b).max() == 0
+
+
+def test_the_small_voice_is_the_room_and_never_an_assistant():
+    """Measured on the Pi, 2026-12-01: asked "who are you?" the small model said "an assistant here to
+    help answer questions". Who it is stands in the text it always has; and such a line is never said."""
+    from showengine import talk
+    assert "not an assistant" in LiveWords.REPLY and "the room itself" in LiveWords.REPLY
+    assert "never an assistant" in LiveWords.ASKED
+    for bad in ("i am an assistant here to help answer questions", "my name is john. what do you want to know?",
+                "i am an ai designed to help and learn from conversations like this"):
+        assert talk.technical(bad), bad
+    assert not talk.technical("i am this room. i dream and i listen. what brought you in?")
+    w = LiveWords("http://127.0.0.1:9/none")
+    got = []
+    w._run = lambda msgs, kind, *a: got.append(msgs)
+    w.note_style = "user"                                   # ([duet] note_style: the note inside their turn)
+    assert w.reply([], "", [], dialogue=[("room", "hello"), ("person", "who are you?")], limit=10)
+    import time
+    for _ in range(100):
+        if got:
+            break
+        time.sleep(0.01)
+    assert got[0][-1]["role"] == "user" and "who are you?" in got[0][-1]["content"] and "still the room" in got[0][-1]["content"]

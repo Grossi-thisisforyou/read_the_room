@@ -1,6 +1,8 @@
 """Ask the room's language model one thing, the way the show would, and print what it says.
 
     python3 -m showengine.ask "who are you?" "what is this?" "what do you see?"
+    python3 -m showengine.ask --style=user          (the note of each turn inside their line, to compare)
+    python3 -m showengine.ask --url=http://127.0.0.1:8083/v1/chat/completions
 
 For rehearsal and for checking, on the Pi, how well the local model answers questions (run it
 while nobody is in the room: each line costs the model a few seconds). Nothing is kept."""
@@ -11,8 +13,9 @@ import time
 
 from .duet import LiveWords
 
-DEFAULT = ["who are you?", "what is this?", "what do you see?", "why do you ask me that?",
-           "what is the capital of france?", "i am anna. i work as a nurse."]
+DEFAULT = ["who are you?", "what is this?", "what are you?", "are you a computer?", "can you help me with something?",
+           "what do you see?", "why do you ask me that?", "what is the capital of france?",
+           "i am anna. i work as a nurse.", "my mother died in march."]
 
 
 def main(argv: list[str]) -> int:
@@ -22,11 +25,16 @@ def main(argv: list[str]) -> int:
         if a.startswith("--url="):
             url = a[6:]
     w = LiveWords(url)
+    for a in argv:
+        if a.startswith("--style="):
+            w.note_style = a[8:]
+    w.stage = "You have only just met: keep it light and easy."
     seen = "(what you see of them, a quick impression that may be partly wrong: dark coat, light scarf)"
     for q in lines:
         t0 = time.time()
         first = None
-        if not w.reply([], seen, [], dialogue=[("room", "hello. who are you?"), ("person", q)]):
+        if not w.reply([], seen, [], dialogue=[("room", "hello. who are you?"), ("person", q)], limit=18,
+                       learn={"learn": "where they came from today", "seeds": ["where did you come from today?"]}):
             print("busy"); return 1
         while w.busy and time.time() - t0 < 60:
             if first is None and w.said_first:

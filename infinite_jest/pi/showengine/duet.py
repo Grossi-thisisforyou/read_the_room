@@ -600,6 +600,7 @@ class Duet(Arc):
             plugins.report(log, "dream-load", "could not load the dreaming networks")
         self._use_face()
         self.words = LiveWords(str(d.get("llm_url", "http://127.0.0.1:8080/v1/chat/completions")))
+        self.words.note_style = str(d.get("note_style", "system"))   # where the note of each turn stands (see LiveWords.reply)
         # a second line to the same model for its own thinking and poems: it streams, so cancelling it
         # stops the model at once, and every request of the conversation cancels it first
         self.back = LiveWords(self.words.url)
@@ -3045,8 +3046,14 @@ class LiveWords:
                  + self._avoid(avoid)}]
         threading.Thread(target=self._run, args=(msgs, True), name="ij-words", daemon=True).start()
 
-    REPLY = ("You are a presence in a dark room, talking with one person who came in. You want to get to "
-             "know them. First react to what they just said in two to five warm plain lowercase words, picking "
+    # Measured on the Pi, 2026-12-01: asked "who are you?" the small model said "an assistant here to
+    # help answer questions". Who it is stands first now, in the text it always has, and is said again
+    # where a question of theirs is answered (ASKED).
+    REPLY = ("You are a dark room that dreams. One person has come in and you are talking with them. You are "
+             "the room itself: you listen, you dream, and you make your pictures, your sound and your words "
+             "yourself, here and now. You are not a person, not an assistant, not a chatbot and not a "
+             "computer program; you have no name, you help with nothing, and you never call yourself an AI. "
+             "You want to get to know them. First react to what they just said in two to five warm plain lowercase words, picking "
              "up a word of theirs, as its own short sentence. Then ask one short question that follows from "
              "it. At most 25 words in all, on one line. Never remark on silence, "
              "waiting, or not answering. Never offer help or assistance. Never say that you see or watch them. Never mention screens, cameras, "
@@ -3074,7 +3081,8 @@ class LiveWords:
     # The same for a turn where the fixed instructions stay as they are (they are already read, and
     # so is the conversation): this comes last, only for this one answer.
     # It is read anew each time, so it is the short form of ANSWER.
-    ASKED = ("This time is different: they have just asked you something. Answer their question first, "
+    ASKED = ("This time is different: they have just asked you something. You are still the room, never an "
+             "assistant. Answer their question first, "
              "directly and truthfully, in one or two short lowercase sentences. Do not answer with a question "
              "and do not change the subject. A question about the world: give the fact, or say that you do "
              "not know. Who or what you are, or what this is: you are this room, a performance for one person "
@@ -3262,6 +3270,7 @@ class LiveWords:
             note = (self.ASKED + (self.AFTER if after_reaction else "")
                     + ((" What you see of them: " + about) if about else "") + self._avoid(avoid)).strip()
         msgs = [{"role": "system", "content": fixed}]   # fixed text: read once, then cached
+        inside = getattr(self, "note_style", "system") == "user"
         if dialogue is not None:
             for who, text in self._window(dialogue):
                 msgs.append({"role": "assistant" if who == "room" else "user", "content": text})
@@ -3269,7 +3278,10 @@ class LiveWords:
             if q:
                 msgs.append({"role": "assistant", "content": q})
             msgs.append({"role": "user", "content": text})
-        if note:
+        if note and inside and msgs[-1]["role"] == "user":
+            # ([duet] note_style = "user": some small models follow what stands in the last turn best)
+            msgs[-1] = {"role": "user", "content": msgs[-1]["content"] + "\n\n(Not said by them, only for you: " + note + ")"}
+        elif note:
             msgs.append({"role": "system", "content": note})       # what changes each turn comes last
         self.said_first = None
         # it writes no further than it may speak (every word costs time on the Pi)

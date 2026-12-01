@@ -103,6 +103,12 @@ class Arc:
         self.gatherer.stream_all = True
         self.fare.timeout = 240.0
         self.big_wait = float(d.get("big_wait_s", 24.0))
+        # Measured on the Pi (2026-12-01): the larger voice is in character but needs 25 to 55 s to its
+        # first word with the talk to read; the small one answers in 1 to 3 s. Baby: "prioritize quick
+        # and organic conversation". So the small voice talks alone, and the larger models do what may
+        # take its time: the poem for the visitor, the goodbye, gathering, silent thinking.
+        # [duet] big_in_talk = true lets the larger voice into the talk again (dial "larger model joins").
+        self.big_in_talk = bool(d.get("big_in_talk", False))
         self._deep_job: dict | None = None
         self._gathered: list = []                  # image phrases made from the talk (RAM, this visit)
         self._stage_body, self._stage_dip = {}, 0.0
@@ -391,7 +397,7 @@ class Arc:
         if not self._warmed and self.exchange and not self.words.busy and self.tv == "flow":
             self._warmed = True                             # (in the pause before the hello)
             self.words.warm()
-            if self.watch.up.get("big") and not self.deep.busy:
+            if self.big_in_talk and self.watch.up.get("big") and not self.deep.busy:
                 self.deep.url = self.big_url
                 self.deep.warm([self.deep.DEEPER])
         if self.tv == "flow":
@@ -464,7 +470,7 @@ class Arc:
 
     # -- which model answers --------------------------------------------------
     def _route(self, said: str, asked: bool) -> str:
-        if not (self.big_url and self.watch.up.get("big")) or self.deep.busy:
+        if not self.big_in_talk or not (self.big_url and self.watch.up.get("big")) or self.deep.busy:
             return "small"
         n = len(str(said).split())
         depth = int(getattr(self.personal, "depth", 0) or 0)
@@ -696,7 +702,7 @@ class Arc:
             if f.poem:
                 a["poem"], f.poem = list(f.poem), None
             elif not f.busy and a["tries"] < 8:
-                url = self._url("mind", "big")
+                url = self._url("mind", "big") if self.big_in_talk else self._url("big", "mind")
                 free = (not self.words.busy and self._think is None) if url == self.words.url else \
                     (not self.deep.busy if url == self.big_url else True)
                 if free and (st != "deep" or url != self.words.url):
@@ -730,15 +736,31 @@ class Arc:
             elif waited > 150.0 + self.dials["poem_pause"]:     # no poem came, or never a quiet moment
                 a["stage"], a["t"] = "poem", now
         elif st == "poem":
+            big = self._url("big", "mind")
+            if (not self.big_in_talk and big != self.words.url and a.get("by") is None and not f.busy):
+                # a larger model writes the goodbye while the poem is still sounding (it may take its time)
+                f.url = big
+                if f.goodbye(self.mood, self._told(), self._recent(), words=int(self.dials["thanks_words"])):
+                    a["by"] = f
             if now > self._spoke_until + self.dials["thanks_pause"] * self.rng.uniform(0.9, 1.1) and quiet:
-                if self.words.goodbye(self.mood, self._told(), self._recent(), words=int(self.dials["thanks_words"])):
-                    a["stage"], a["t"] = "bye", now
+                if a.get("by") is not None and (not f.busy or now - a["t"] < 75.0):
+                    if not f.busy:
+                        a["stage"], a["t"] = "bye", now
+                elif self.words.goodbye(self.mood, self._told(), self._recent(), words=int(self.dials["thanks_words"])):
+                    if a.get("by") is not None:
+                        f.cancel()                            # it took too long: the small voice says it
+                    a["stage"], a["t"], a["by"] = "bye", now, self.words
             elif now - a["t"] > 240.0:
                 self._arc = {"stage": "done", "t": now}
         elif st == "bye":
-            if not self.words.busy:
-                said, self.words.said_back = self.words.said_back, None
-                self.words.said_first = None
+            g = a.get("by") or self.words
+            if not g.busy:
+                said, g.said_back = g.said_back, None
+                g.said_first = None
+                if not said and g is not self.words and not a.get("again"):   # nothing usable: the small voice once
+                    if self.words.goodbye(self.mood, self._told(), self._recent(), words=int(self.dials["thanks_words"])):
+                        a["by"], a["again"] = self.words, True
+                    return
                 if said and not talk.technical(said):
                     self._say(said, now)
                     self._visit_words.add(talk.norm(said))
@@ -815,4 +837,4 @@ class Arc:
                 "under": {k: round(v, 2) for k, v in self.under.items()}, "under_top": self.under_top,
                 "mood_jumps": self.mood_jumps, "mood_body": {k: round(self._body(k), 2) for k in self._wob},
                 "gathered": len(self._gathered), "storm_pictures": len(self._cellar),
-                "dials": self.dials.listing()}
+                "dials": [x for x in self.dials.listing() if self.big_in_talk or x["key"] != "deep_from"]}
