@@ -31,13 +31,13 @@ CONTINUERS = {"and", "but", "so", "because", "um", "uh", "like", "or", "then", "
 
 @dataclass
 class TurnConfig:
-    start_pause: float = 2.0          # pause that ends a turn before it knows the person's own pauses
-    min_pause: float = 1.2
-    max_pause: float = 3.5
-    pause_factor: float = 1.6         # x the person's median pause inside a turn
-    continuer_extra: float = 1.0      # "and...", "um...": wait longer
+    start_pause: float = 1.3          # pause that ends a turn before it knows the person's own pauses
+    min_pause: float = 0.8
+    max_pause: float = 2.8
+    pause_factor: float = 1.4         # x the person's median pause inside a turn
+    continuer_extra: float = 0.8      # "and...", "um...": wait longer
     question_less: float = 0.4        # they asked something: answer a little sooner
-    early_s: float = 0.7              # start making words / a reply this far into a pause
+    early_s: float = 0.5              # start making words / a reply this far into a pause
     reply_wait_s: float = 12.0        # a reply that takes longer is dropped: silence instead
     min_attention: float = 0.4        # below this they are not turned to it: it does not speak
     barge_s: float = 0.25             # their voice this long over its own: it stops

@@ -71,7 +71,7 @@ CHILDREN = {
 COMMANDS = {
     "aplay": ("mouth", "sound out"), "espeak-ng": ("mouth", "voice"), "espeak": ("mouth", "voice"),
     "piper": ("mouth", "voice"), "ffmpeg": ("dream", "footage clips"), "ffprobe": ("dream", "footage clips"),
-    "arecord": ("ears", "microphone"),
+    "arecord": ("ears", "microphone"), "pw-cat": ("mouth", "music to the speaker"),
 }
 
 CG = "/sys/fs/cgroup/system.slice"
@@ -290,6 +290,13 @@ class Machine:
             out["net"] = {"rx_kbs": round(rx / 1024 / dt, 1), "tx_kbs": round(tx / 1024 / dt, 1)}
         up = _read("/proc/uptime").split()
         out["uptime_s"] = int(float(up[0])) if up else None
+
+        # ---- Bluetooth speaker: the kernel lists each live link as /sys/class/bluetooth/hciN:<handle>;
+        # the music goes to it through a pw-cat process in the show (audio_music_device = "pw:...")
+        links = [n for n in os.listdir("/sys/class/bluetooth") if ":" in n] if os.path.isdir("/sys/class/bluetooth") else []
+        music = any(p[2] == "pw-cat" for p in cur["procs"].values())
+        out["bluetooth"] = {"connected": bool(links), "links": len(links), "music": music,
+                            "radio": os.path.isdir("/sys/class/bluetooth/hci0")}
 
         # ---- services and aspects
         out["services"], out["aspects"] = self._aspects(prev if fresh else None, cur, dt, cpu.get("pct"))

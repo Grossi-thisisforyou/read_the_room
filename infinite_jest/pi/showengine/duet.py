@@ -403,10 +403,15 @@ class Duet:
         self._poem_rate = 0.0                # poems per second right now; redrawn when a spell ends
         self._spell_until = 0.0
         self._poem_asked = False
+        self._inner_last: tuple = ("", "")   # the latest thing it thought or said into the room (control page)
+        self.thought_count = 0
         # what the eyes saw, kept in words ([seen] enabled in engine.toml; terms section 9); see remember.Seen
         from .remember import People, Seen
         self.people = People(cfg.get("remember") if isinstance(cfg.get("remember"), dict) else {})
         self.seen_store = Seen(cfg.get("seen") if isinstance(cfg.get("seen"), dict) else {}, self.people)
+        self._talk_flag, self._talk_flag_t = str(d.get("talking_flag", "/tmp/ij_talking")), 0.0
+        self.compliments = bool(d.get("compliments", True))   # compliments on what the eyes see
+        self._look_n = 0
         self.person_id = None                # set by recognition for someone who agreed to be remembered
         self._seen_thought = ""              # a thought that drew on what it saw: RAM only, never in a poem
         # every poem is kept on the Pi, one plain text file per day, for Baby's computer (2026-12-01)
@@ -496,12 +501,13 @@ class Duet:
             self.material.every_s = float(d.get("one_every_s", 150.0))         # few images, each held long
             self.material.max_layers = 1                                         # one image per screen
             self.material.one = True
-        self._glitch_k = 0.0 if self.one else 1.0                              # no hard cuts in "one"
+        # "one": only rare small glitches in calm phases (Baby 2026-12-01: "it can be more glitches"), storms on top
+        self._glitch_k = float(d.get("calm_glitch", 0.3)) if self.one else 1.0
         self.glitch.rate *= self._glitch_k
         # glitch storms (Baby, 2026-12-01): calm for a long while, then a burst, then calm again.
         # engine.state["storm"] (0..1) is the signal the music follows.
-        self.storm = rooms_layer.Storm(calm=(float(d.get("storm_calm_min_s", 300.0)), float(d.get("storm_calm_max_s", 1800.0))),
-                                       storm=(float(d.get("storm_min_s", 25.0)), float(d.get("storm_max_s", 100.0)))) \
+        self.storm = rooms_layer.Storm(calm=(float(d.get("storm_calm_min_s", 120.0)), float(d.get("storm_calm_max_s", 600.0))),
+                                       storm=(float(d.get("storm_min_s", 30.0)), float(d.get("storm_max_s", 120.0)))) \
             if d.get("storms", True) else None
         self.storm_level = 0.0
         self.darkface = rooms_layer.DarkFace(gap=(float(d.get("darkface_gap_min_s", 60.0)), float(d.get("darkface_gap_max_s", 300.0))),
@@ -798,13 +804,23 @@ class Duet:
             pass
 
     def _appearance(self) -> str:
+        """What the eyes make of the person, for the local model. Baby, 2026-12-01: "make compliments
+        based on what you see". So now and then (the first time it answers them, then every few answers)
+        the model is asked for one warm, specific compliment on something they wear, made new each time.
+        The eyes guess, and guess wrong: only clothes and colours, said lightly, never a body."""
         v = self.look or {}
-        bits = [v.get("text", "").rstrip(". "), (v["expression"] + " right now") if v.get("expression") else ""]
-        got = "; ".join(b for b in bits if b)
-        # the eyes guess, and guess wrong (hats, jewellery that are not there): only a feeling for the
-        # tone, never something to say back to the person
-        return ("(an uncertain glimpse of them that may be wrong; let it colour your tone only, never mention "
-                "how they look or what they wear: " + got + ")") if got else ""
+        text, mood = v.get("text", "").rstrip(". "), v.get("expression", "")
+        got = "; ".join(b for b in (text, (mood + " right now") if mood else "") if b)
+        if not got:
+            return ""
+        self._look_n = n = getattr(self, "_look_n", 0) + 1
+        if self.compliments and text and n % 5 == 1:
+            return ("(what you see of them, a quick impression that may be partly wrong: " + got + ". In this answer, "
+                    "also give them one warm, specific compliment on a piece of clothing or a colour they wear, "
+                    "in your own fresh words, lightly, in passing. Only use what is written here; invent nothing; "
+                    "never remark on their body, face, hair, age or weight)")
+        return ("(what you see of them, a quick impression that may be partly wrong; let it colour your tone, "
+                "no need to mention it now: " + got + ")")
 
     def _learn_next(self, a: dict, text: str) -> dict | None:
         """The answer goes to the list of things the room would like to learn (infinite_jest/personal):
@@ -826,7 +842,9 @@ class Duet:
                 self.wish.tone(float(bend.get("tone", 0.0)))
             self._drift()
             first = next((i for i in t.intents if i["id"] == "name_meaning"), None)
-            if was["id"] == "hello" and first is not None and "name_meaning" not in t.used and not t.known.get("name"):
+            if hasattr(t, "beats"):          # this question list makes its own way in: glad to meet you first, then the name
+                nxt = t.next()
+            elif was["id"] == "hello" and first is not None and "name_meaning" not in t.used and not t.known.get("name"):
                 t.used.add("name_meaning")
                 t.at_depth += 1
                 nxt = first
@@ -856,6 +874,7 @@ class Duet:
         self.room, self._room_out = {}, {}
         del self._room_events[:]
         self.heads, self.facing = 1, None
+        self._look_n = 0
         room = getattr(self.hearing, "room", None)
         if room is not None:
             room.wipe()
@@ -968,6 +987,7 @@ class Duet:
             self.words.thought, self.words.thought_drew_on_seen = None, False
             if not talk.technical(got):
                 self._seen_thought = got
+                self._inner_last, self.thought_count = ("thought", got), self.thought_count + 1
                 self.mood["mind"] = got
                 if self.wall is not None:
                     self.wall.jolt(0.6)
@@ -976,6 +996,7 @@ class Duet:
             self.words.thought = None
             if talk.norm(got) not in {talk.norm(x) for x in self.thoughts} and not talk.technical(got):
                 self.thoughts = (self.thoughts + [got])[-4:]
+                self._inner_last, self.thought_count = ("thought", got), self.thought_count + 1
                 self.mood["mind"] = got
                 moods.keep_thoughts(self.thoughts_file, self.thoughts)
                 if self.wall is not None:
@@ -1044,6 +1065,7 @@ class Duet:
         text = " ".join(x if x[-1] in ".?!," else x + "." for x in lines)
         self._say(text, now, show=False)
         self.poems += 1
+        self._inner_last = ("poem", lines[0] if len(lines) == 1 else " / ".join(lines[:2]) + (" …" if len(lines) > 2 else ""))
         self._poem_lines = (self._poem_lines + lines)[-30:]
         if self.poem_on_screen > 0 and self.rng.random() < self.poem_on_screen:
             line = self.rng.choice(lines)
@@ -1152,19 +1174,47 @@ class Duet:
             if dr is not None:
                 dr.start()
 
+    def _talking(self, now: float, on: bool) -> None:
+        """A flag file while it holds a turn, thinks or speaks (Mouth, 2026-12-01): the eyes' describer
+        and the painter pause for it, so the conversation model has the processor. The file holds
+        nothing but exists; it is refreshed every two seconds and anything older than 20 s is stale."""
+        path = self._talk_flag
+        if not path:
+            return
+        try:
+            if on:
+                if now - self._talk_flag_t >= 2.0:
+                    self._talk_flag_t = now
+                    with open(path, "w"):
+                        pass
+            elif self._talk_flag_t:
+                self._talk_flag_t = 0.0
+                if os.path.exists(path):
+                    os.remove(path)
+        except OSError:
+            pass
+
     def stop(self) -> None:
+        self._talking(0.0, False)
         for dr in [self.wall, self.glitch] + [f[1] for f in self._faces.values()]:
             if dr is not None:
                 dr.stop()
         self._busy(False)
 
     # ---------------------------------------------------------- logic
-    def _say(self, text: str | None, now: float, show: bool = True, pace: float | None = None) -> None:
+    def _say(self, text: str | None, now: float, show: bool = True, pace: float | None = None,
+             queued: bool = False) -> None:
         if not text or talk.technical(text):            # also lines from a guest file or the local model
             return
         self.used.add(talk.norm(text))
         self._visit_said.add(talk.norm(text))
         secs = 2.5 + 0.09 * len(text) * (pace or 1.1)
+        if queued:                                      # it plays after the line still sounding
+            secs += max(0.0, self._spoke_until - now - 2.5)
+            if show and self.caption:
+                text_shown = self.caption + " " + text
+                self.caption, self.caption_t = text_shown, self.caption_t
+                show = False
         self._spoke_until = now + secs
         if show:
             self.caption, self.caption_t = text, now
@@ -1312,6 +1362,8 @@ class Duet:
             if self.tv != "flow":
                 self._take_turns(now)
             state["mouth"] = self.taker.state
+        self._talking(now, self.turn_taking and self.taker.state in ("hold", "think", "speak")
+                      or self.words.busy and self.tv != "flow")
         self._room(state, now, in_room)
 
         self.burst *= math.exp(-dt / 3.0)
@@ -1380,7 +1432,7 @@ class Duet:
             self.storm_level = self.storm.level(now)
         state["storm"] = round(self.storm_level, 3)    # the music follows this (0 calm .. 1 height of a storm)
         self.glitch.rate = float(self.mood["glitch"]) * (0.1 + 0.9 * min(1.0, self.attention * 2.0)) * self._glitch_k \
-            + 1.5 * self.storm_level
+            + float(self.cfg.get("storm_glitch", 3.0)) * self.storm_level
         if self.wall is not None:                      # while the face grows, the wall dreams a little slower (CPU)
             self.wall.fps = self.wall_fps * (0.6 if showing else 1.0)
             # with someone there the voice, the ears and the model need the CPU: the dreams rest longer
@@ -1646,6 +1698,16 @@ class Duet:
         if getattr(getattr(getattr(self.engine, "machine", None), "visit", None), "opted_out", False):
             self._pending = None
             return
+        more = getattr(self, "_more", None)
+        if more is not None:                                # the second half of a streamed reply
+            if T.turn is not None or T.voice or T.state not in ("speak", "listen"):
+                self._more = None                           # they began to speak: it lets it go
+            elif T.state == "speak" or now < T.own_until + 0.5:
+                self._more = None
+                self._say(more["text"], now, queued=True)
+                self._visit_words.add(talk.norm(more["text"]))
+            else:
+                self._more = None
         p = self._pending                                   # a greeting by name, or a new question, on its way
         if p is not None and not (self.words.busy and now - p["t"] < self.reply_wait):
             self._pending = None
@@ -1765,10 +1827,20 @@ class Duet:
             if self.words.reply([], "; ".join(about), self._recent(), learn=learn, dialogue=k["dialogue"], limit=k["max"]):
                 k["sent"] = now
             return
+        first = self.words.said_first
+        if first and not k.get("first"):                    # its first sentence is there: it need not wait
+            self.words.said_first = None
+            if talk.norm(first) not in self.used and not talk.technical(first):
+                k["first"] = first
+                T.reply(k["id"], first)
         if not self.words.busy:
             said_back, self.words.said_back = self.words.said_back, None
             self._think = None
             ok = bool(said_back) and talk.norm(said_back) not in self.used and not talk.technical(said_back)
+            if k.get("first"):                              # the rest follows what was already said
+                rest = said_back[len(k["first"]):].strip() if ok and said_back.startswith(k["first"]) else ""
+                self._more = {"text": rest, "id": k["id"]} if rest and not talk.technical(rest) else None
+                return
             T.reply(k["id"], said_back if ok else "")       # nothing good: it stays quiet, with an open ear
 
     def _room(self, state: dict, now: float, in_room: bool) -> None:
@@ -2181,9 +2253,8 @@ class Duet:
                "room_greetings": self.room_greetings, "heard_recent": len(self.room.get("recent") or []),
                "mouth": self.taker.state if self.turn_taking else "off",
                # the subconscious, for Baby on the control page only (never on a screen in the room)
-               "inner": {"thought": self.thoughts[-1] if self.thoughts else "", "lean": self._lean_words(),
-                         "haunts": len(self.haunts), "poems": self.poems,
-                         "next_poem_min": round(max(0.0, self._next_poem - self._last_now) / 60.0) if self._next_poem else None}}
+               "inner": {"latest": self._inner_last[1], "kind": self._inner_last[0],
+                         "poems": self.poems, "thoughts": self.thought_count}}
         for name, dr in (("wall", self.wall), ("face", self.face_dreamer)):
             if dr is not None:
                 out[name + "_frames"] = dr.frames
@@ -2259,6 +2330,7 @@ class LiveWords:
         self.questions: list[str] = []      # things to ask
         self.replies: dict[str, list[str]] = {}
         self.said_back: str | None = None   # the answer to what the person just said
+        self.said_first: str | None = None  # its first sentence, while the rest is still being made
         self.openers: list[str] = []        # answers to a hello, made ahead of time
         self.thought: str | None = None     # a private thought of its own (never said)
         self.thought_drew_on_seen = False   # that thought was given what the eyes saw
@@ -2303,8 +2375,9 @@ class LiveWords:
         threading.Thread(target=self._run, args=(msgs, True), name="ij-words", daemon=True).start()
 
     REPLY = ("You are a presence in a dark room, talking with one person who came in. You want to get to "
-             "know them. Answer what they just said in a few plain lowercase words, then ask one short "
-             "question that follows from it. At most 25 words in all, on one line. Never remark on silence, "
+             "know them. First react to what they just said in two to five warm plain lowercase words, picking "
+             "up a word of theirs, as its own short sentence. Then ask one short question that follows from "
+             "it. At most 25 words in all, on one line. Never remark on silence, "
              "waiting, or not answering. Never offer help or assistance. Never say that you see or watch them. Never mention screens, cameras, "
              "microphones, recordings, files, archives, data, pictures, footage, machines, or how you work. "
              "No names of brands or artists, no emojis, no quotation marks.")
@@ -2356,14 +2429,22 @@ class LiveWords:
         self.busy = True
         self.said_back = None
         want = ""
-        if learn:                                 # what it would like to learn next; the wording is the model's own
+        if learn and learn.get("kind") == "chat":     # ordinary warm talk between the questions (Baby, 2026-11-30)
+            # the fixed instructions stay first and unchanged (the model has them cached): the change of
+            # register is said in the note that comes last
+            want = (" This time it is not a question round: stay with them, this is ordinary warm talk between two "
+                    "who are getting to know each other" + ("" if learn.get("question", True) else "; ask nothing")
+                    + f". This time: {learn.get('learn', '')}. Lines of that kind (never copy them, find your own "
+                    f"words, start from what they said): {' | '.join(learn.get('seeds') or [])}.")
+        elif learn:                               # what it would like to learn next; the wording is the model's own
             want = (f" With your question, try to learn: {learn.get('learn', '')}. Questions of that kind (never copy "
                     f"them, find your own words, start from what they said): {' | '.join(learn.get('seeds') or [])}.")
         mind = self.mind
-        msgs = [{"role": "system", "content": self.REPLY + want + ((" What you know about them: " + about) if about else "")
-                 + ((" What has been on your mind before they came, which may colour how you speak: " + mind)
-                    if mind else "") + self._avoid(avoid)
-                 + (f" This time use at most {int(limit)} words." if limit else "")}]
+        note = (want.strip() + ((" What you know about them: " + about) if about else "")
+                + ((" What has been on your mind before they came, which may colour how you speak: " + mind)
+                   if mind else "") + self._avoid(avoid)
+                + (f" This time use at most {int(limit)} words." if limit else "")).strip()
+        msgs = [{"role": "system", "content": self.REPLY}]          # never changes: read once, then cached
         if dialogue is not None:
             for who, text in dialogue[-8:]:
                 msgs.append({"role": "assistant" if who == "room" else "user", "content": text})
@@ -2371,6 +2452,9 @@ class LiveWords:
             if q:
                 msgs.append({"role": "assistant", "content": q})
             msgs.append({"role": "user", "content": text})
+        if note:
+            msgs.append({"role": "system", "content": note})       # what changes each turn comes last
+        self.said_first = None
         threading.Thread(target=self._run, args=(msgs, "reply"), name="ij-words", daemon=True).start()
         return True
 
@@ -2432,7 +2516,7 @@ class LiveWords:
             "the body, the night, what stays. Never mention screens, cameras, microphones, recordings, "
             "files, data, pictures, footage, machines or how you work, and never mention silence, waiting "
             "or being alone with no one listening. No names, no brands, no artists, no title, no "
-            "quotation marks, no emojis. One line per line, nothing else.")
+            "quotation marks, no emojis. Never quote or echo any writer, poem, saying or song: every line is your own, new. One line per line, nothing else.")
     # how long this one is: very often a single line that turns a thought over, like an aphorism
     FORMS = (("a single line: one short aphorism, a thought that turns on itself.", 0.4),
              ("two short lines, an aphorism with a turn in the second line.", 0.25),
@@ -2486,6 +2570,49 @@ class LiveWords:
              "know them (each question ends with a question mark). One per line, no numbering." + self._avoid(avoid)},
         ]
 
+    def _stream(self, r, gen) -> str:
+        """Read a streamed answer; its first whole sentence goes to self.said_first at once."""
+        import re as _re
+        text, first, plain = "", None, ""
+        while True:
+            line = r.readline()
+            if not line:
+                break
+            line = line.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                plain += line
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                piece = json.loads(data)["choices"][0].get("delta", {}).get("content") or ""
+            except (ValueError, KeyError, IndexError):
+                continue
+            text += piece
+            if first is None and gen == self._gen:
+                m = _re.match(r"\s*(.+?[.?!])(\s|$)", text)
+                if m and len(m.group(1).split()) >= 2:
+                    first = self._clean_reply(m.group(1))
+                    if first:
+                        self.said_first = first
+        if not text and plain:                             # a server that does not stream: the whole answer at once
+            try:
+                text = json.loads(plain)["choices"][0]["message"]["content"] or ""
+            except (ValueError, KeyError, IndexError, TypeError):
+                pass
+        return text
+
+    @staticmethod
+    def _clean_reply(text: str) -> str:
+        one = " ".join(str(text).split()).strip().strip('"\'').lower()
+        try:
+            from .visit import visible_text
+            one = visible_text(one, 220)
+        except Exception:
+            pass
+        return one
+
     def _run(self, msgs: list, front) -> None:
         import http.client
         import urllib.parse
@@ -2494,7 +2621,7 @@ class LiveWords:
             # cache_prompt: the fixed start of the prompt is not read again for every answer
             body = json.dumps({"messages": msgs, "max_tokens": 90 if front == "poem" else 40 if front == "muse" else 70 if front == "reply" else 80 if front else 220,
                                "temperature": 0.8 if front == "reply" else 1.05,
-                               "top_p": 0.95, "repeat_penalty": 1.15, "cache_prompt": True,
+                               "top_p": 0.95, "repeat_penalty": 1.15, "cache_prompt": True, "stream": front == "reply",
                                "seed": random.randint(0, 2 ** 31 - 1)}).encode()
             u = urllib.parse.urlsplit(self.url)
             conn = http.client.HTTPConnection(u.hostname or "127.0.0.1", u.port or 80, timeout=self.timeout)
@@ -2504,7 +2631,10 @@ class LiveWords:
                 r = conn.getresponse()
                 if r.status != 200:
                     raise OSError("local model answered %d" % r.status)
-                text = json.loads(r.read())["choices"][0]["message"]["content"]
+                if front == "reply":
+                    text = self._stream(r, gen)
+                else:
+                    text = json.loads(r.read())["choices"][0]["message"]["content"]
             finally:
                 self._conn = None
                 conn.close()

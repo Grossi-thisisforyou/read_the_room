@@ -35,7 +35,7 @@ def duet_engine(**cfg):
     eng, clock, sent = make_engine(audio=audio)
     import tempfile
     eng.cfg["duet"] = {"models_dir": "/nonexistent", "guest": "", "mood": "calm", "footage_dirs": [],
-                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0,
+                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0, "talking_flag": "",
                        "mood_file": os.path.join(tempfile.mkdtemp(), "mood.json"), **cfg}
     eng.machine.cfg.release_time, eng.machine.cfg.wipe_time, eng.machine.cfg.max_visit = 40.0, 8.0, 1e9
     duet = Duet(eng.cfg, eng)
@@ -788,21 +788,36 @@ def test_it_only_speaks_in_exchange_and_is_patient_with_silence(tmp_path, monkey
     run(eng, clock, 60, HERE_DATA)                            # no answer for a minute
     assert audio.said == ["oh. hello. who are you?"] and duet.asking is not None   # patient: the question stays open
     eng.handle(P.make(P.CONTROL, {"cmd": "seen", "arg": {"text": "black coat, short bleached hair.", "expression": "smiling"}}), "control")
-    assert duet._appearance().endswith("black coat, short bleached hair; smiling right now)") and "may be wrong" in duet._appearance()
+    first = duet._appearance()                                # Baby, 2026-12-01: compliments on what it sees
+    assert "black coat, short bleached hair; smiling right now" in first and "partly wrong" in first
+    assert "compliment" in first and "never remark on their body" in first
+    later = duet._appearance()                                # not in every answer
+    assert "compliment" not in later and later.endswith("black coat, short bleached hair; smiling right now)")
+    duet._look_n = 0
     duet.on_answer("i am anna")
     run(eng, clock, 5, HERE_DATA)
     assert asked == [[("oh. hello. who are you?", "i am anna")]]     # the model gets the exchange as it was
-    assert learns == ["name_meaning"]                         # after the name: what the name means
+    assert len(learns) == 1 and learns[0].startswith("chat_greet")   # after the name: glad to meet them, nothing asked yet
     assert audio.said[-1] == "anna. where did you come from, anna?" and len(audio.said) == 2
     run(eng, clock, 120, HERE_DATA)
     assert len(audio.said) == 2                               # and then it waits again, quietly
     duet.words.said_back = None
-    duet.words.reply = lambda pairs, about="", avoid=None, learn=None: learns.append(learn and learn["id"])
+
+    def asks(pairs, about="", avoid=None, learn=None):
+        learns.append(learn and learn["id"])
+        duet.words.said_back = "good to meet you too. what does anna mean?"
+    duet.words.reply = asks
     warm = duet.mood["warm"]
+    duet.on_answer("nice to meet you too. it is warm in here, i like the light")
+    run(eng, clock, 30, HERE_DATA)
+    assert learns[1] == "name_meaning" and duet.personal.depth == 0   # then their name; small talk alone never deepens it
+    assert len(audio.said) == 3
+    duet.words.said_back = None
+    duet.words.reply = lambda pairs, about="", avoid=None, learn=None: learns.append(learn and learn["id"])
     duet.on_answer("it means grace. my mother loved that name, i still feel her when i hear it. i miss her")
     run(eng, clock, 30, HERE_DATA)
-    assert len(audio.said) == 2                               # the model had nothing: silence, no stock line
-    assert learns[1] not in (None, "name_meaning") and duet.personal.depth >= 1   # an open answer: it may go deeper
+    assert len(audio.said) == 3                               # the model had nothing: silence, no stock line
+    assert duet.personal.depth >= 1 and learns[2].startswith("chat_")   # an open answer: deeper, with ordinary talk on the way
     assert duet.mood["warm"] != warm                          # and what they said has leaned the room
     assert not [x for x in audio.said if talk.technical(x)]
     run(eng, clock, 120, EMPTY)                               # they go: their words go too
@@ -906,10 +921,10 @@ def test_duet_keeps_its_body_when_switched_on_again(tmp_path):
 def test_glitch_storms_come_and_go_and_signal_the_music():
     import random
     from showengine import rooms_layer
-    st = rooms_layer.Storm(random.Random(4), calm=(300, 1800), storm=(25, 100))
+    st = rooms_layer.Storm(random.Random(4), calm=(120, 600), storm=(30, 120))
     levels = [st.level(t * 0.5) for t in range(int(4 * 3600 / 0.5))]          # four hours
     calm = sum(1 for x in levels if x == 0.0) / len(levels)
-    assert 0.8 < calm < 0.995 and max(levels) > 0.5 and st.n >= 3             # mostly calm, real storms
+    assert 0.6 < calm < 0.97 and max(levels) > 0.5 and st.n >= 10             # calm more than not, many storms
     eng, clock, duet, audio = duet_engine()
     duet.update(eng.state, 0.0) if hasattr(duet, "update") else None
     assert "storm" in eng.state or duet.storm is not None
@@ -1080,7 +1095,7 @@ def test_the_empty_room_says_poems_at_fully_random_times(tmp_path):
     import glob
     kept = open(glob.glob(str(tmp_path / "poems" / "*.txt"))[0]).read()
     assert "i carried someone up the stairs\nthey were light" in kept   # kept, as the poem it was
-    for poem, ok in ((["the cage went out to look for a bird"], True),        # one line is a poem too
+    for poem, ok in ((["a stair i keep climbing in my sleep"], True),        # one line is a poem too
                      (["the night has a long back", "a new line"], False),   # said before: not again
                      (["the camera saw you", "and kept you"], False)):        # machinery: never
         n = len(audio.said)
@@ -1140,7 +1155,7 @@ def test_one_look_is_one_image_slow_and_monochrome():
     import numpy as np
     from showengine import rooms_layer
     eng, clock, duet, audio = duet_engine()
-    assert duet.one and duet.glitch.rate == 0.0 and duet.material.max_layers == 1
+    assert duet.one and duet.glitch.rate < 0.5 and duet.material.max_layers == 1
     a = np.random.default_rng(2).integers(0, 255, (40, 60, 3)).astype(np.uint8)
     m = rooms_layer.duotone(a, (200, 60, 120), 1.0)
     spread = m.astype(int).std(axis=(0, 1))
@@ -1258,7 +1273,7 @@ def test_the_local_model_is_asked_over_plain_http_and_an_answer_can_be_cancelled
         def do_POST(self):
             body = J.loads(self.rfile.read(int(self.headers["Content-Length"])))
             got.append((self.path, body))
-            if "slow" in body["messages"][-1]["content"]:
+            if any("slow" in m["content"] for m in body["messages"]):
                 T.sleep(1.0)
             out = J.dumps({"choices": [{"message": {"content": "Anna. Where did you come from?"}}]}).encode()
             try:
@@ -1283,8 +1298,9 @@ def test_the_local_model_is_asked_over_plain_http_and_an_answer_can_be_cancelled
         assert w.said_back == "anna. where did you come from?"
         path, body = got[0]
         assert path == "/v1/chat/completions" and body["cache_prompt"] is True
-        assert [m["role"] for m in body["messages"]] == ["system", "assistant", "user"]
-        assert body["messages"][0]["content"].startswith(LiveWords.REPLY) and "at most 8 words" in body["messages"][0]["content"]
+        assert [m["role"] for m in body["messages"]] == ["system", "assistant", "user", "system"]
+        assert body["messages"][0]["content"] == LiveWords.REPLY and body["stream"] is True   # fixed first: cached
+        assert "at most 8 words" in body["messages"][-1]["content"]      # what changes each turn comes last
         w.said_back = None
         assert w.reply([], dialogue=[("person", "slow")]) is True
         T.sleep(0.2)
@@ -1336,3 +1352,48 @@ def test_a_guest_file_feeds_the_questions(tmp_path, monkeypatch):
     assert duet._bend["tone"] < 0                             # cold, night: a little darker before a word is said
     run(eng, clock, 200, EMPTY)                               # they go: nothing of the file stays in the talk
     assert duet.personal.about == {} and duet.motifs == []
+
+
+def test_ordinary_talk_gets_its_own_wording_for_the_model(monkeypatch):
+    """A chat turn from the question list (kind "chat"): the model is not told to ask a question."""
+    from showengine import duet as D
+    w = D.LiveWords("http://127.0.0.1:9/none")
+    got = []
+    monkeypatch.setattr(w, "_run", lambda msgs, kind: got.append(msgs[-1]["content"]))   # the note that changes each turn
+    w.reply([("who are you?", "i am anna")], learn={"id": "chat_greet_1", "kind": "chat", "learn": "be glad to meet them",
+                                                    "seeds": ["nice to meet you, anna."]})
+    for _ in range(50):
+        if got:
+            break
+        import time
+        time.sleep(0.02)
+    assert "not a question round" in got[0] and "With your question" not in got[0]
+    assert "be glad to meet them" in got[0] and "never copy them" in got[0]
+    w.busy = False
+    w.reply([("who are you?", "i am anna")], learn={"id": "name_meaning", "learn": "what their name means", "seeds": ["x"]})
+    for _ in range(50):
+        if len(got) > 1:
+            break
+        time.sleep(0.02)
+    assert "not a question round" not in got[1] and "With your question, try to learn" in got[1]
+
+
+def test_a_flag_file_while_it_talks_so_the_others_pause(tmp_path):
+    flag = tmp_path / "talking"
+    eng, clock, duet, audio = duet_engine(talking_flag=str(flag))
+    duet._talking(10.0, True)
+    assert flag.exists() and flag.read_text() == ""          # it holds nothing
+    duet._talking(11.0, False)
+    assert not flag.exists()
+    duet._talking(20.0, True)
+    duet.stop()
+    assert not flag.exists()                                  # never left behind
+
+
+def test_control_page_inner_line_shows_the_latest_poem_or_thought(tmp_path):
+    eng, _, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"))
+    assert duet.status()["inner"] == {"latest": "", "kind": "", "poems": 0, "thoughts": 0}
+    duet._recite(["a stair i keep climbing in my sleep"], 10.0)
+    i = duet.status()["inner"]
+    assert i["latest"] == "a stair i keep climbing in my sleep" and i["kind"] == "poem" and i["poems"] == 1
+    assert "next_poem_min" not in i

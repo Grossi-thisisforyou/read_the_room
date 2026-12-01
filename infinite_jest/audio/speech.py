@@ -194,12 +194,33 @@ class Speech:
             self.hush()
             return False
         text = " ".join(str(text or "").split())[:MAX_CHARS]
-        if not text or self._busy or len(self._queue) >= 2:
-            return False
-        self._busy = True
-        self._gen += 1
-        threading.Thread(target=self._make, args=(text, pace, self._gen), name="ij-speech", daemon=True).start()
+        with self._lock:
+            waiting = getattr(self, "_waiting", None)
+            if waiting is None:
+                waiting = self._waiting = []
+            if not text or len(waiting) + len(self._queue) >= 3:
+                return False
+            waiting.append((text, pace, self._gen))      # in turn: a second line no longer drops the first
+            if self._busy:
+                return True
+            self._busy = True
+        threading.Thread(target=self._work, name="ij-speech", daemon=True).start()
         return True
+
+    def _work(self):
+        while True:
+            with self._lock:
+                if not self._waiting:
+                    self._busy = False
+                    return
+                text, pace, gen = self._waiting.pop(0)
+            try:
+                sig = self._render(text, pace) if pace else self._render(text)
+            except Exception:
+                sig = None
+            if sig is not None and gen == self._gen:     # not a line that was cut meanwhile
+                with self._lock:
+                    self._queue.append(sig)
 
     def _make(self, text, pace=None, gen=None):
         try:
@@ -215,6 +236,7 @@ class Speech:
         self._gen += 1
         with self._lock:
             self._queue = []
+            self._waiting = []
             if self._cur is not None:
                 end = min(len(self._cur), self._pos + int(0.02 * SR))
                 cur = self._cur[:end].copy()

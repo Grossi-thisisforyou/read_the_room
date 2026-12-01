@@ -52,9 +52,9 @@ def test_it_answers_once_they_have_finished():
 
 
 def test_a_trailing_and_makes_it_wait_longer():
-    a = Sim(["we went to the sea."], reply_after=0.5).run(1).run(3, voice=True).run(8)
-    b = Sim(["we went to the sea and"], reply_after=0.5).run(1).run(3, voice=True).run(8)
-    assert b.log[-1][0] - a.log[-1][0] >= 0.7
+    a = Sim(["we went to the sea."], reply_after=0.05).run(1).run(3, voice=True).run(8)
+    b = Sim(["we went to the sea and"], reply_after=0.05).run(1).run(3, voice=True).run(8)
+    assert b.log[-1][0] - a.log[-1][0] >= 0.5
 
 
 def test_they_go_on_talking_and_the_reply_is_dropped():
