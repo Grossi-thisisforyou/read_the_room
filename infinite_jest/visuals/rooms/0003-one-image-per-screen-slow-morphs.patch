@@ -1,0 +1,348 @@
+diff --git a/infinite_jest/pi/showengine/duet.py b/infinite_jest/pi/showengine/duet.py
+index 04afc14..021bc38 100644
+--- a/infinite_jest/pi/showengine/duet.py
++++ b/infinite_jest/pi/showengine/duet.py
+@@ -406,17 +406,32 @@ class Duet:
+         # the look since 2026-11-30 (Baby): no figurative pictures, few collage pieces, big dreamt rooms
+         # slowly surfacing in the colour morphing, glitches, a face that is not too literal.
+         # look = "collage" in engine.toml [duet] brings back the 2026-11-25 mix.
+-        self.look_mode = str(d.get("look", "rooms"))
++        # "one" (Baby, 2026-12-01, after seeing "rooms" on the screens): nothing stitched together.
++        # Each screen shows one full-frame image at a time, near-monochrome, held long ("less but
++        # better"), and everything morphs slowly into the next: no cuts, no jumps.
++        self.look_mode = str(d.get("look", "one"))
++        self.one = self.look_mode == "one"
+         from . import rooms_layer
+         self._rooms_layer = rooms_layer
+         self.wish = rooms_layer.Wish(str(d.get("wish_file", rooms_layer.WISH_FILE)))
+         self.material.rooms = rooms_layer.RoomLibrary(os.path.join(IJ, "visuals", "bank", "room"))
+         self.material.wish = self.wish
+-        if self.look_mode == "rooms":
++        if self.look_mode in ("rooms", "one"):
+             self.material.paint_share = 0.0                                  # no figure paintings on the wall
+             self.material.room_share = float(d.get("room_ghost", 0.75))     # most slow ghosts are rooms
+             self.material.footage_share = float(d.get("footage_ghost_rooms", 0.25))
+             self.material.every_s = float(d.get("room_every_s", 45.0))
++        if self.one:
++            self.material.room_share = float(d.get("one_room_share", 0.7))     # a room, or the colours alone
++            self.material.footage_share = float(d.get("one_footage_share", 0.1))
++            self.material.every_s = float(d.get("one_every_s", 150.0))         # few images, each held long
++            self.material.max_layers = 1                                         # one image per screen
++            self.material.one = True
++        self._glitch_k = 0.0 if self.one else 1.0                              # no hard cuts in "one"
++        self.glitch.rate *= self._glitch_k
++        self.mono = float(d.get("mono", 0.75)) if self.one else 0.0            # how monochrome the screens are
++        self.material.mono = self.mono
++        self.material.hue = lambda: self._hue(time.monotonic())
+         self.face_cover = self._cam_cover = None
+         self._cam_seen: tuple = (None, None)
+         self.tv_dreams = bool(d.get("tv_dreams_too", True))      # the TV has a dream of its own, never the wall's
+@@ -443,10 +458,13 @@ class Duet:
+         # what the TV pieces are made of (Baby, 2026-11-25: more generated, the colour abstraction, not paintings)
+         # the look Baby settled on live on 2026-11-25; each share can be set in engine.toml [duet]
+         self.collage.WEIGHTS = {k: max(0.0, float(d.get(k + "_share", v))) for k, v in Collage.WEIGHTS.items()}
+-        if self.look_mode == "rooms":            # few pieces, none figurative: colour, a little footage
++        if self.look_mode in ("rooms", "one"):   # few pieces, none figurative: colour, a little footage
+             rw = {"dream": 0.55, "family": 0.15, "photo": 0.0, "paint": 0.0, "camera": 0.05}
+             self.collage.WEIGHTS = {k: max(0.0, float(d.get("rooms_" + k + "_share", v))) for k, v in rw.items()}
+             self.collage.max_pieces = int(d.get("collage_max_pieces", 3))
++        if self.one:                             # nothing stitched: no pieces at all
++            self.collage.max_pieces = 0
++            self.collage.WEIGHTS = {k: 0.0 for k in self.collage.WEIGHTS}
+         self.camera_in_show = bool(d.get("camera_in_show", False))    # Baby, 2026-11-30: the camera's picture is never shown
+         if not self.camera_in_show:
+             self.collage.WEIGHTS["camera"] = 0.0
+@@ -582,7 +600,7 @@ class Duet:
+         wt = self._rooms_layer.wish_tint(self.wish) if getattr(self, "wish", None) is not None else None
+         if wt is not None:                       # what they shared colours the morphing too
+             m["tint"] = tuple(c * (1 - 0.35) + c * t * 0.35 for c, t in zip(m["tint"], wt))
+-        self.glitch.rate = float(m["glitch"])
++        self.glitch.rate = float(m["glitch"]) * self._glitch_k
+ 
+     def recognised(self, guest_id: Any = None) -> None:
+         """Someone with a guest file has been seen (the control page, or eyes that are allowed to
+@@ -978,14 +996,16 @@ class Duet:
+                     self.target = min(1.0, self.target + self.rng.uniform(0.07, 0.2))
+                     if self.target > 0.93:
+                         self.target = 1.0
+-                self.burst, self.bursts = 1.0, self.bursts + 1
+-                self.collage.burst()
+-                if self.face_dreamer is not None:
+-                    self.face_dreamer.jolt(0.8)
++                self.bursts += 1
++                if not self.one:                      # "one": the face grows on smoothly, nothing jumps
++                    self.burst = 1.0
++                    self.collage.burst()
++                    if self.face_dreamer is not None:
++                        self.face_dreamer.jolt(0.8)
+                 lo, hi = self.burst_every
+                 k = (1.3 - 0.6 * pace) * (1.6 if self.target >= 0.999 else 1.0)
+                 self._next_burst = now + self.rng.uniform(lo, hi) * k
+-            self.progress += (self.target - self.progress) * (1.0 - math.exp(-dt / 0.7))
++            self.progress += (self.target - self.progress) * (1.0 - math.exp(-dt / (12.0 if self.one else 0.7)))
+             self._converse(now, dt)
+             if not self.exchange and (len(self.words.lines) < 3 or len(self.words.questions) < 2) and not self.words.busy \
+                     and now - self._asked_t > float(self.cfg.get("words_every_s", 40.0)):
+@@ -1020,7 +1040,7 @@ class Duet:
+         if self.face_dreamer is not None:              # the face is only dreamt while some of it shows
+             self.face_dreamer.active = showing
+         self.material.quiet = self.attention < 0.1     # alone: the colours, hardly any footage
+-        self.glitch.rate = float(self.mood["glitch"]) * (0.1 + 0.9 * min(1.0, self.attention * 2.0))
++        self.glitch.rate = float(self.mood["glitch"]) * (0.1 + 0.9 * min(1.0, self.attention * 2.0)) * self._glitch_k
+         if self.wall is not None:                      # while the face grows, the wall dreams a little slower (CPU)
+             self.wall.fps = self.wall_fps * (0.6 if showing else 1.0)
+             # with someone there the voice, the ears and the model need the CPU: the dreams rest longer
+@@ -1320,6 +1340,8 @@ class Duet:
+         if img is None:
+             surf.fill((0, 0, 0))
+             return
++        if self.mono > 0:                                # one colour, its light and dark, slowly drifting
++            img = self._rooms_layer.duotone(img, self._hue(now), self.mono)
+         s = pygame.surfarray.make_surface(img.swapaxes(0, 1))
+         st = self.engine.state if self.engine is not None else {}
+         steer = st.get("steer") or {}
+@@ -1352,9 +1374,11 @@ class Duet:
+                 if kind == "footage":                         # a memory: faded colour, a little warm
+                     g = f.mean(axis=2, keepdims=True)
+                     f = (g * 0.5 + f * 0.5) * np.array([1.05, 0.96, 0.86], np.float32)
++                    if self.mono > 0:
++                        f = self._rooms_layer.duotone(f, self._hue(now), self.mono).astype(np.float32)
+                 ms = pygame.surfarray.make_surface(np.clip(f, 0, 255).astype(np.uint8).swapaxes(0, 1))
+                 ms = pygame.transform.smoothscale(ms, (sw, sh))
+-                ms.set_alpha(int(255 * a * (0.85 if kind == "footage" else 0.7)))
++                ms.set_alpha(int(255 * a * ((0.95 if self.one else 0.85) if kind == "footage" else 0.7)))
+                 big.blit(ms, (0, 0))
+         big.set_alpha(int(255 * (0.35 + 0.4 * self.wake)))     # trails: the old dream lingers
+         self._fb.blit(big, (-ox, -oy))
+@@ -1362,7 +1386,7 @@ class Duet:
+         lvl = 255 * (0.28 + 0.72 * self.wake) * (1.0 - 0.22 * float(self.mood["dark"]))
+         surf.fill(tuple(int(min(255, lvl * c)) for c in self.mood["tint"]), special_flags=pygame.BLEND_MULT)
+         heard = float(st.get("heard", 0.0) or 0.0)
+-        if heard > 0.05:                                         # a jolt: a red ghost to one side
++        if heard > 0.05 and not self.one:                        # a jolt: a red ghost to one side
+             ghost = big.copy()
+             ghost.fill((int(255 * heard), 30, 30), special_flags=pygame.BLEND_MULT)
+             surf.blit(ghost, (-ox + int(28 * heard), -oy), special_flags=pygame.BLEND_ADD)
+@@ -1370,6 +1394,15 @@ class Duet:
+         surf.blit(g[int(now * 24) % len(g)], (0, 0), special_flags=pygame.BLEND_ADD)
+         self._draw_glitch(surf, now, img)
+ 
++    def _hue(self, now: float, turn: float = 0.0):
++        """The one colour of the screens: what visitors shared, else the mood of the day; it drifts
++        slowly over the hours. turn > 0 gives the TV a neighbouring shade of the same colour."""
++        cache = getattr(self, "_hue_c", None)
++        if cache is None or now - cache[0] > 5.0 or cache[1] != turn:
++            base = self._rooms_layer.hue_for(self.wish, self.mood.get("name"))
++            self._hue_c = (now, turn, self._rooms_layer.drift_hue(base, time.time() / 5400.0 + turn))
++        return self._hue_c[2]
++
+     def _draw_tv_dream(self, surf, now: float) -> None:
+         """The TV's own dream, so the two screens never show the same thing: what the wall dreamt a
+         while ago, a part of it, turned over and in other colours, drifting from one remembered
+@@ -1399,7 +1432,11 @@ class Duet:
+                     a = (a * (1.0 - k) + mem[1][1] * k).astype(np.uint8)
+             # darkened and tinted here, five times a second, not on every picture of the loop
+             k = (0.8 - 0.5 * min(1.0, self.attention * 1.3)) * (1.0 - 0.22 * float(self.mood["dark"]))
++            if self.one:                                 # the face takes the screen as it forms: a morph
++                k *= 1.0 - 0.85 * min(1.0, self.progress * 1.5)
+             a = np.clip(a.astype(np.float32) * (k * np.array(self.mood["tint"], np.float32)), 0, 255).astype(np.uint8)
++            if self.mono > 0:
++                a = self._rooms_layer.duotone(a, self._hue(now, turn=0.5), self.mono)
+             s = pygame.transform.smoothscale(pygame.surfarray.make_surface(a.swapaxes(0, 1)), (w, h))
+             self._tvd = ((w, h), now, s)
+         surf.blit(self._tvd[2], (0, 0))
+@@ -1448,7 +1485,7 @@ class Duet:
+                 grey = f.mean(axis=2, keepdims=True)
+                 sat = 0.0 if live else min(1.0, p ** 1.4)      # grey first, colour comes last
+                 f = grey + (f - grey) * sat
+-                if self.look_mode == "rooms" and not live:     # not too literal: glow, hollows, a halo
++                if self.look_mode in ("rooms", "one") and not live:     # not too literal: glow, hollows, a halo
+                     f = self._rooms_layer.afterglow(f, p)
+                 f = f * (0.3 + 0.7 * min(1.0, p * 2.5 + 0.25 * self.burst))   # hardly there at first
+                 fade = min(1.0, (now - self.tv_t) / 4.0) if self.tv == "face" and p < 0.05 else 1.0
+@@ -1462,6 +1499,8 @@ class Duet:
+                 # the face is laid in strips; after a burst they are out of place and settle again
+                 x0, y0, offs = (w - side) // 2, int(h * 0.03), self.collage.offsets
+                 surf.blit(self._hole((side, side), min(1.0, 0.35 + p)), (x0, y0), special_flags=pygame.BLEND_MULT)
++                if self.one:                                   # one image: the face rises whole out of the colours
++                    offs = [0.0]
+                 sh = side // len(offs) + 1
+                 for i, o in enumerate(offs):
+                     dx = int(o * side * (0.05 + 0.2 * (1.0 - p)))
+@@ -1798,6 +1837,9 @@ class Material:
+         self.layers: list = []       # held room layers (loop machine), newest last
+         self.leaving: list = []      # overdubbed layers fading out
+         self.max_layers = 3
++        self.one = False             # one image per screen: full strength, slow morphs, replays
++        self.hue = None              # function -> (r, g, b): the screens' one colour (set by the duet)
++        self.mono = 0.0
+         self._fresh_since = time.time()   # rooms painted after this are new: they rise at once
+         self._fresh_check = 0.0
+         self.quiet = False           # nobody is there
+@@ -1808,7 +1850,7 @@ class Material:
+         t = time.monotonic() - self.t0
+         if t < 0 or t > self.dur:
+             return 0.0
+-        fade = 16.0 if self.kind == "room" else 3.0      # rooms rise and sink slowly
++        fade = 16.0 if self.kind == "room" else (12.0 if self.one else 3.0)      # rooms rise and sink slowly
+         return min(1.0, t / fade, (self.dur - t) / fade)
+ 
+     def update(self, wake: float) -> None:
+@@ -1864,6 +1906,9 @@ class Material:
+     def _pick(self, now: float) -> None:
+         try:
+             if self.rooms is not None and self.room_share > 0 and self.rng.random() < self.room_share:
++                if self.one and self.rooms.recent and self.rng.random() < 0.3:     # loop: an old phrase again
++                    self._show_room(self.rng.choice(self.rooms.recent), replay=True)
++                    return
+                 r = self.rooms.pick(self.wish)
+                 if r:
+                     self._show_room(r)
+@@ -1881,7 +1926,7 @@ class Material:
+         finally:
+             self._busy = False
+ 
+-    def _show_room(self, path: str) -> None:
++    def _show_room(self, path: str, replay: bool = False) -> None:
+         """A room is laid down like a phrase in a loop machine: made once, then held while the
+         next one comes. Each held layer rises slowly, drifts on its own path and sinks back; a new
+         layer overdubs the oldest (it fades sooner), so a visit's picture grows layer by layer and
+@@ -1893,12 +1938,20 @@ class Material:
+         ang = self.rng.uniform(0, 2 * math.pi)
+         layer = {"img": a, "t0": now, "dur": self.rng.uniform(70.0, 140.0), "surf": None, "size": None,
+                  "pan": (math.cos(ang), math.sin(ang)), "peak": self.rng.uniform(0.45, 0.8),
+-                 "tint": tuple(self.rng.uniform(0.85, 1.12) for _ in range(3))}
++                 "tint": tuple(self.rng.uniform(0.85, 1.12) for _ in range(3)), "rise": 18.0}
++        if self.one:                 # the whole screen, held long, morphing in and out over half a minute
++            layer.update(dur=self.rng.uniform(110.0, 200.0), peak=self.rng.uniform(0.85, 0.95), rise=30.0,
++                         tint=(1.0, 1.0, 1.0))
++            if replay:               # a room it has held before comes back changed: mirrored, other colour
++                layer["img"] = np.ascontiguousarray(a[:, ::-1])
++            if self.hue is not None and self.mono > 0:
++                from . import rooms_layer
++                layer["img"] = rooms_layer.duotone(layer["img"], self.hue(), self.mono)
+         with self._lock:
+             self.layers = [L for L in self.layers if now - L["t0"] < L["dur"]]
+             while len(self.layers) >= self.max_layers:          # overdub: the oldest goes, gently
+                 old = self.layers.pop(0)
+-                old["dur"] = min(old["dur"], now - old["t0"] + 14.0)
++                old["dur"] = min(old["dur"], now - old["t0"] + (30.0 if self.one else 14.0))
+                 self.leaving.append(old)
+             self.layers.append(layer)
+ 
+@@ -1911,7 +1964,9 @@ class Material:
+             for L in self.leaving + self.layers:
+                 t = now - L["t0"]
+                 if 0 <= t < L["dur"]:
+-                    env = min(1.0, t / 18.0, (L["dur"] - t) / 18.0)       # rises and sinks slowly
++                    r = L.get("rise", 18.0)
++                    env = min(1.0, t / r, (L["dur"] - t) / r)             # rises and sinks slowly
++                    env = env * env * (3 - 2 * env)                        # eased: no visible start or end
+                     out.append((L, env * L["peak"]))
+         return out
+ 
+diff --git a/infinite_jest/pi/showengine/rooms_layer.py b/infinite_jest/pi/showengine/rooms_layer.py
+index 295d036..927d93e 100644
+--- a/infinite_jest/pi/showengine/rooms_layer.py
++++ b/infinite_jest/pi/showengine/rooms_layer.py
+@@ -225,3 +225,44 @@ def wish_tint(wish: "Wish | None"):
+         r, g, b = r + c[0] * v / tot, g + c[1] * v / tot, b + c[2] * v / tot
+     mean = (r + g + b) / 3 or 1.0
+     return tuple(min(1.35, max(0.65, x / mean)) for x in (r, g, b))
++
++
++def hue_for(wish: "Wish | None", mood: str | None = None):
++    """The screens' one colour (r, g, b 0..255): the strongest palette of what was shared, else
++    the mood of the day's palette."""
++    name = None
++    if wish is not None and wish.tags["palettes"]:
++        name = max(wish.tags["palettes"].items(), key=lambda kv: kv[1])[0]
++    if name is None and ROOMS is not None and mood:
++        name = (ROOMS.MOOD_PALETTES.get(mood) or [None])[0]
++    return _PAL_MID.get(name or "bruise", _PAL_MID["bruise"])
++
++
++def drift_hue(rgb, t: float):
++    """Turn a colour a little around the colour wheel over time (t in slow units), never far."""
++    import colorsys
++    h, l, s = colorsys.rgb_to_hls(*(c / 255.0 for c in rgb))
++    h = (h + 0.06 * np.sin(t * 2 * np.pi)) % 1.0
++    return tuple(int(255 * c) for c in colorsys.hls_to_rgb(h, max(0.3, l), min(1.0, s * 1.2 + 0.1)))
++
++
++_LUTS: dict = {}
++
++
++def duotone(a: np.ndarray, rgb, amount: float = 0.75) -> np.ndarray:
++    """One colour and its light and dark: black -> the colour -> pale; `amount` of it over the
++    original colours (0 = untouched, 1 = fully monochrome). uint8 (H, W, 3) out."""
++    key = tuple(int(c) // 4 for c in rgb)
++    lut = _LUTS.get(key)
++    if lut is None:
++        c = np.array(rgb, np.float32)
++        x = np.linspace(0, 1, 256)[:, None]
++        pale = c * 0.35 + 255 * 0.65
++        lut = np.where(x < 0.6, c * (x / 0.6) ** 1.2, c + (pale - c) * ((x - 0.6) / 0.4))
++        if len(_LUTS) > 64:
++            _LUTS.clear()
++        lut = _LUTS[key] = np.clip(lut, 0, 255).astype(np.float32)
++    a = np.asarray(a)
++    lum = (a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11).astype(np.uint8)
++    out = lut[lum] * amount + a[..., :3].astype(np.float32) * (1.0 - amount)
++    return np.clip(out, 0, 255).astype(np.uint8)
+diff --git a/infinite_jest/pi/tests/test_duet.py b/infinite_jest/pi/tests/test_duet.py
+index 0252aa0..4b2037f 100644
+--- a/infinite_jest/pi/tests/test_duet.py
++++ b/infinite_jest/pi/tests/test_duet.py
+@@ -113,7 +113,7 @@ def test_it_never_talks_about_how_it_works():
+ 
+ 
+ def test_the_face_comes_late_and_in_bursts_and_the_visit_never_resets():
+-    eng, clock, duet, audio = duet_engine()
++    eng, clock, duet, audio = duet_engine(look="rooms")
+     seen, bursts = [], []
+     for _ in range(20 * 60 // 5):                            # twenty minutes in the room
+         run(eng, clock, 5, HERE_DATA)
+@@ -696,7 +696,7 @@ def test_duet_covers_faces_by_default():
+     eng, clock, duet, audio = duet_engine()
+     assert duet.face_cover is not None and duet.glitch.cover is duet.face_cover and duet.material.cover is not None
+     mix = duet.status()["mix"]
+-    assert mix["photo"] == 0.0 and mix["paint"] == 0.0 and mix["dream"] > mix["family"]   # look "rooms" (2026-11-30)
++    assert mix["photo"] == 0.0 and mix["paint"] == 0.0 and sum(mix.values()) == 0.0   # look "one" (2026-12-01): no pieces
+     assert duet_engine(look="collage", family_share=0.5, dream_share=0.2)[2].collage.WEIGHTS["dream"] == 0.2
+ 
+ 
+@@ -862,7 +862,7 @@ def test_rooms_look_wish_and_afterglow(tmp_path):
+     import numpy as np
+     from showengine import rooms_layer
+     eng, clock, duet, audio = duet_engine()
+-    assert duet.look_mode == "rooms" and duet.material.paint_share == 0.0 and duet.collage.max_pieces <= 3
++    assert duet.look_mode == "one" and duet.material.paint_share == 0.0 and duet.collage.max_pieces == 0
+     w = rooms_layer.Wish(str(tmp_path / "wish.json"))
+     w.hear(["the sea", "my mother"])
+     if rooms_layer.ROOMS is not None:
+@@ -880,7 +880,7 @@ def test_room_layers_overdub_and_wish_tints(tmp_path):
+         p = str(tmp_path / f"r{i}.png")
+         pygame.image.save(pygame.surfarray.make_surface(np.full((64, 36, 3), 40 * i, np.uint8)), p)
+         m._show_room(p)
+-    assert len(m.layers) == m.max_layers and len(m.leaving) == 2
++    assert len(m.layers) == m.max_layers == 1 and len(m.leaving) == 4   # one image; the others morph away
+     assert all(0 <= a <= 1 for _, a in m.room_layers())
+     surf = pygame.Surface((320, 180))
+     duet.draw_wall(surf, clock.now() if hasattr(clock, "now") else 0.0)
+@@ -889,3 +889,15 @@ def test_room_layers_overdub_and_wish_tints(tmp_path):
+     w.tags["palettes"] = {"rose": 2.0}
+     t = rooms_layer.wish_tint(w)
+     assert t[0] > t[1]
++
++
++def test_one_look_is_one_image_slow_and_monochrome():
++    import numpy as np
++    from showengine import rooms_layer
++    eng, clock, duet, audio = duet_engine()
++    assert duet.one and duet.glitch.rate == 0.0 and duet.material.max_layers == 1
++    a = np.random.default_rng(2).integers(0, 255, (40, 60, 3)).astype(np.uint8)
++    m = rooms_layer.duotone(a, (200, 60, 120), 1.0)
++    spread = m.astype(int).std(axis=(0, 1))
++    assert m.shape == a.shape and (m[..., 0] >= m[..., 1]).mean() > 0.9   # one hue, its light and dark
++    assert duet._hue(0.0) and len(duet._hue(0.0)) == 3

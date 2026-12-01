@@ -225,3 +225,44 @@ def wish_tint(wish: "Wish | None"):
         r, g, b = r + c[0] * v / tot, g + c[1] * v / tot, b + c[2] * v / tot
     mean = (r + g + b) / 3 or 1.0
     return tuple(min(1.35, max(0.65, x / mean)) for x in (r, g, b))
+
+
+def hue_for(wish: "Wish | None", mood: str | None = None):
+    """The screens' one colour (r, g, b 0..255): the strongest palette of what was shared, else
+    the mood of the day's palette."""
+    name = None
+    if wish is not None and wish.tags["palettes"]:
+        name = max(wish.tags["palettes"].items(), key=lambda kv: kv[1])[0]
+    if name is None and ROOMS is not None and mood:
+        name = (ROOMS.MOOD_PALETTES.get(mood) or [None])[0]
+    return _PAL_MID.get(name or "bruise", _PAL_MID["bruise"])
+
+
+def drift_hue(rgb, t: float):
+    """Turn a colour a little around the colour wheel over time (t in slow units), never far."""
+    import colorsys
+    h, l, s = colorsys.rgb_to_hls(*(c / 255.0 for c in rgb))
+    h = (h + 0.06 * np.sin(t * 2 * np.pi)) % 1.0
+    return tuple(int(255 * c) for c in colorsys.hls_to_rgb(h, max(0.3, l), min(1.0, s * 1.2 + 0.1)))
+
+
+_LUTS: dict = {}
+
+
+def duotone(a: np.ndarray, rgb, amount: float = 0.75) -> np.ndarray:
+    """One colour and its light and dark: black -> the colour -> pale; `amount` of it over the
+    original colours (0 = untouched, 1 = fully monochrome). uint8 (H, W, 3) out."""
+    key = tuple(int(c) // 4 for c in rgb)
+    lut = _LUTS.get(key)
+    if lut is None:
+        c = np.array(rgb, np.float32)
+        x = np.linspace(0, 1, 256)[:, None]
+        pale = c * 0.35 + 255 * 0.65
+        lut = np.where(x < 0.6, c * (x / 0.6) ** 1.2, c + (pale - c) * ((x - 0.6) / 0.4))
+        if len(_LUTS) > 64:
+            _LUTS.clear()
+        lut = _LUTS[key] = np.clip(lut, 0, 255).astype(np.float32)
+    a = np.asarray(a)
+    lum = (a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11).astype(np.uint8)
+    out = lut[lum] * amount + a[..., :3].astype(np.float32) * (1.0 - amount)
+    return np.clip(out, 0, 255).astype(np.uint8)
