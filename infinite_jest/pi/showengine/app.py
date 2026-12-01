@@ -205,6 +205,9 @@ class Runner:
             self.duet.start()
         hub = Hub(engine, self.cfg)
         hub.machine.show = self.duet        # its once-a-minute profile splits the picture loop between aspects
+        hub.machine.fps_tv = lambda: hub.fps if self.screen is not None else None
+        hub.machine.shown_wall = lambda: (getattr(self.screen2, "shown", None)
+                                          if self.screen2 is not None and not getattr(self.screen2, "failed", False) else None)
         await hub.start()
         sdnotify.notify("READY=1")
 

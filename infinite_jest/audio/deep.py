@@ -216,28 +216,6 @@ class DeepSynth:
         self.hph = self.rng.random((2, 3))
         self.hlp = Reso(2, sr=HS)
         self.horn_bars = 0
-        # Stoersignal: a very low droning interference tone that throbs like a jamming signal
-        self.sgph = self.rng.random(3)
-        self.sgf = 30.0
-        self.sgam = 0.0            # phase of the throb
-        self.sgrate = 5.0
-        self.sgrate_t = 5.0
-        self.sglp = OnePole(1)
-        self.sglp2 = OnePole(1)
-        # the deep horn: a foghorn an octave under the brass, a long blast that swells and dies
-        self.fh = 0.0
-        self.fh_t = 0.0
-        self.fh_left = 0.0
-        self.fhph = self.rng.random(2)
-        self.fhf = 40.0
-        self.fhlp = Reso(1, sr=HS)
-        self.was_here = False
-        # surges: moments where it gets really loud and the bass takes everything over
-        self.surge = 0.0
-        self.surge_t = 0.0
-        self.surge_left = 0.0
-        self.surge_rest = 0.0
-        self.storm_hi = False
         self.horn_env = 0.0
         self.drumlp = Reso(2)
         self.leadlp = OnePole(2)
@@ -813,16 +791,6 @@ class DeepSynth:
                 self.drop_bars = r.choice((1, 2, 2))
                 self.riser_due = self.drop_bars == 2 or r.random() < 0.5
 
-    def _foghorn(self, length):
-        m = self.bass_root
-        while m > 35:
-            m -= 12
-        while m < 23:
-            m += 12
-        self.fhf = _hz(m)                 # 31 .. 58 Hz
-        self.fh_t = 1.0
-        self.fh_left = length
-
     def _horn_notes(self, root):
         """Root an octave down, the fifth, and the minor third or the octave above: a low brass chord."""
         r = self.r
@@ -960,45 +928,6 @@ class DeepSynth:
         G["sub"] = (0.07 + 0.1 * D + 0.06 * (1.0 - here)) * (0.6 + 0.4 * E)
         G["dbass"] = (0.12 + 0.5 * _smooth(E, 0.2, 0.7)) * (0.35 + 0.65 * here) * (1.0 - 0.4 * D)
         G["horn"] = (0.25 + 0.75 * _smooth(E, 0.15, 0.6)) * (0.4 + 0.6 * here)
-        G["stoer"] = (0.18 + 0.55 * _smooth(E, 0.1, 0.7)) * (0.45 + 0.55 * here)
-        G["fog"] = (0.35 + 0.65 * _smooth(E, 0.2, 0.7)) * (0.5 + 0.5 * here)
-        # surges: up over ~2.5 s, held, down over ~5 s; never while the room waits for an answer
-        self.surge_rest = max(0.0, self.surge_rest - k)
-        if self.surge_left > 0.0:
-            self.surge_left -= k
-            if self.surge_left <= 0.0:
-                self.surge_t = 0.0
-                self.surge_rest = r.uniform(40.0, 120.0)
-        elif here > 0.3 and E > 0.6 and self.surge_rest <= 0.0 and r.random() < k * 0.025 * E:
-            self._surge(r.uniform(8.0, 22.0))
-        if self.storm > 0.5 and not self.storm_hi:
-            self._surge(r.uniform(6.0, 14.0), force=True)
-        self.storm_hi = self.storm > 0.35
-        if hold:
-            self.surge_t = 0.0
-        self.surge += (self.surge_t - self.surge) * (c(2.5) if self.surge_t > self.surge else c(0.4 if hold else 5.0))
-        sg = self.surge
-        G["dbass"] *= 1.0 + 1.3 * sg
-        G["stoer"] *= 1.0 + 1.6 * sg
-        G["fog"] *= 1.0 + 0.8 * sg
-        G["rumble"] *= 1.0 + 0.7 * sg
-        G["kick"] *= 1.0 + 0.25 * sg
-        for key in ("pad", "stab", "lead", "hat", "perc"):
-            G[key] *= 1.0 - 0.45 * sg
-        # the deep horn sounds when someone arrives, and now and then while the tide is up
-        if here > 0.3 and not self.was_here:
-            self._foghorn(r.uniform(5.0, 8.0))
-        self.was_here = here > 0.3
-        if self.fh_left > 0.0:
-            self.fh_left -= k
-            if self.fh_left <= 0.0:
-                self.fh_t = 0.0
-        elif self.fh < 0.02 and r.random() < k * (0.004 + 0.02 * E * here):
-            self._foghorn(r.uniform(3.5, 9.0))
-        # the Stoersignal's throb wanders, and sometimes jumps, like a signal being jammed
-        if r.random() < k * 0.08:
-            self.sgrate_t = r.choice((2.0, 3.0, 4.5, 6.0, 7.5, 11.0))
-        self.sgrate += (self.sgrate_t - self.sgrate) * c(0.8)
         G["noise"] = (0.025 + 0.1 * E) * (0.6 + 0.4 * here) * (0.8 + 0.5 * self.m_glitch)
         G["wall"] = 0.62 * here          # drum low-pass: 260 Hz alone, about 3 kHz with someone: always deep
         # events from the room
@@ -1039,14 +968,6 @@ class DeepSynth:
                 self.st_left = r.choice((0.5, 1.0)) * 60.0 / self.bpm * r.choice((0.5, 1.0))
                 self.st_strong = r.random() < 0.3
 
-    def _surge(self, length, force=False):
-        if self.listening or (self.surge_rest > 0.0 and not force):
-            return
-        self.surge_t = 1.0
-        self.surge_left = max(self.surge_left, length)
-        if self.fh < 0.1 and self.r.random() < 0.5:
-            self._foghorn(min(length, self.r.uniform(4.0, 8.0)))
-
     def _burst(self):
         """The show's crest: the kick drops away for a bar, a riser, then it slams back."""
         r = self.r
@@ -1056,8 +977,6 @@ class DeepSynth:
         self.prep = None
         self.jobs.append(self._chord_gen(self._pick_chord()))
         self.chord_due = True
-        if self.A > 0.3:
-            self._surge(self.r.uniform(8.0, 16.0))
 
     def _rg(self, name, v, ramp=None):
         p = self._g.get(name, v)
@@ -1280,40 +1199,6 @@ class DeepSynth:
             horn = self.hlp.glide(horn, hfc, 1.3, "lp")
             horn = np.tanh(horn * 1.8) * self._rg("horn", G["horn"] * 0.32) * (0.85 + 0.15 * duck)
 
-        # ---- Stoersignal: square-ish drone an octave under the bass, ring-beating, throbbing ----
-        tgt = self.sf_t
-        while tgt > 46.0:
-            tgt *= 0.5
-        while tgt < 26.0:
-            tgt *= 2.0
-        self.sgf += (tgt - self.sgf) * (1.0 - math.exp(-k / 1.5))
-        gs = G["stoer"] * (1.0 + 1.5 * self.storm)
-        stoer = 0.0
-        if gs > 1e-4:
-            fr = np.array([1.0, 1.0 + 0.6 / self.sgf, 2.003]) * self.sgf
-            phs = self.sgph[:, None] + fr[:, None] * (np.arange(1, H + 1) / HS)
-            self.sgph = phs[:, -1] % 1.0
-            sq = np.tanh(4.0 * np.sin(TWO_PI * phs[0]))                # buzzing square
-            y = sq * (0.7 + 0.3 * np.sin(TWO_PI * phs[1])) + 0.35 * np.sin(TWO_PI * phs[2]) * sq
-            am = self.sgam + self.sgrate * (np.arange(1, H + 1) / HS)
-            self.sgam = float(am[-1] % 1.0)
-            throb = 0.55 + 0.45 * np.tanh(3.0 * np.sin(TWO_PI * am))   # hard-edged pulsing
-            y = self.sglp.process((y * throb)[None], lp_coef(180.0 + 220.0 * self.storm, HS))
-            y = self.sglp2.process(y, lp_coef(320.0, HS))[0]
-            stoer = np.tanh(y * 2.5) * self._rg("stoer", gs * 0.5) * (0.8 + 0.2 * duck)
-
-        # ---- the deep horn: two detuned saws at 31..58 Hz, a slow swell, a closed throat ----
-        self.fh += (self.fh_t - self.fh) * (1.0 - math.exp(-k / (1.6 if self.fh_t > self.fh else 2.8)))
-        fog = 0.0
-        if self.fh > 1e-3:
-            fr = np.array([0.997, 1.003]) * self.fhf
-            phs = self.fhph[:, None] + fr[:, None] * (np.arange(1, H + 1) / HS)
-            self.fhph = phs[:, -1] % 1.0
-            idx = ((phs % 1.0) * TS).astype(np.int64)
-            y = TAB_SAW[idx[0]] + TAB_SAW[idx[1]]
-            y = self.fhlp.glide(y[None], 90.0 + 420.0 * self.fh ** 1.5, 2.2, "lp")[0]
-            fog = np.tanh(y * 2.0) * self._rg("fog", G["fog"] * self.fh * 0.55)
-
         # ---- sub on the chord root ----
         sf0 = self.sf
         sf1 = sf0 + (self.sf_t - sf0) * (1.0 - math.exp(-k / 0.6))
@@ -1336,7 +1221,7 @@ class DeepSynth:
         nfc = 180.0 * 2.0 ** (2.5 + 2.0 * math.sin(TWO_PI * t / 47.0) + 1.2 * math.sin(TWO_PI * t / 13.3 + 2.0) + 1.5 * E)
         band = self.nbp.glide(nz, min(6000.0, nfc), 2.5, "bp")
         roar = self.nlp.process(nz, lp_coef(240.0 + 300.0 * E, HS)) * 2.2
-        gn = self._rg("noise", G["noise"] * (1.0 + 5.0 * self.storm) * (1.0 - 0.3 * self.surge))
+        gn = self._rg("noise", G["noise"] * (1.0 + 5.0 * self.storm))
         noise = (band * (0.9 + 0.6 * math.sin(TWO_PI * t / 29.0)) + roar) * gn
         crk = 3.0 + 40.0 * self.m_glitch * E + 30.0 * self.shake + 1500.0 * self.storm
         hit = self.rng.random((2, H)) < (crk / HS)
@@ -1363,7 +1248,7 @@ class DeepSynth:
         mix += self.hall.process(vin, t60, 0.35) * self._rg("wet", 0.38 + 0.3 * D)
         beat_s = 60.0 / self.bpm
         mix += self.delay.process(dly * 0.5, int(self.delay_beats * beat_s * HS), 0.42 + 0.2 * D, 4200.0) * 0.5
-        low = bass + sub + rm + dbass + stoer + fog
+        low = bass + sub + rm + dbass
         mix += np.stack([low, low])
         mix = self.mono.process(mix)
         mix = np.tanh(mix * 1.3) / 1.3
@@ -1429,7 +1314,6 @@ class DeepSynth:
         self._mg_prev = self.mg
         # quiet when the room is empty, fuller when someone is here and the tide is up
         level = 2.0 * 10.0 ** (-0.5 * (1.0 - E) ** 1.3) * (0.7 + 0.3 * _smooth(A, 0.0, 0.5)) * self.lg * OUT_TRIM
-        level *= 0.7 * (1.0 + 1.6 * self.surge)     # ordinary 3 dB lower, a surge about 8 dB above it
         mix *= self._rg("lvl", level * self.wg, self.ramp) * (v0 + (self._vol_s - v0) * self.ramp) \
             * (mg0 + (self.mg - mg0) * self.ramp)
         mix = self.lim.process(mix)

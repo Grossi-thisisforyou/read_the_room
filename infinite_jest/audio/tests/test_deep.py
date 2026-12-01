@@ -151,33 +151,6 @@ class Deep(unittest.TestCase):
         s.set_state(top)
         self.assertAlmostEqual(s.t_storm, 0.8)
 
-    def test_stoersignal_and_deep_horn(self):
-        s = held(0.0, 0.3)
-        s.att_hold = 0.0
-        render(s, 3.0)
-        self.assertGreater(s.g["stoer"], 0.05)       # the droning signal is there even alone
-        s.att_hold = 1.0
-        render(s, 6.0)
-        self.assertGreater(s.fh, 0.3)                # someone arrives: the deep horn sounds
-        self.assertTrue(26.0 <= s.fhf <= 60.0)
-
-    def test_surge_gets_loud_on_the_bass_and_never_over_a_voice(self):
-        s = held(1.0, 0.9)
-        st = D.visit_state(100.0, enter=0.0, waves=((0, 1000, 1.0),))
-        render(s, 6.0, st)
-        before = render(s, 4.0, st)
-        s.surge_rest = 0.0
-        s._surge(20.0)
-        render(s, 5.0, st)
-        during = render(s, 4.0, st)
-        self.assertGreater(s.surge, 0.9)
-        self.assertGreater(rms_db(during), rms_db(before) + 4.0)
-        st["duet"]["listening"] = 1
-        render(s, 2.0, st)
-        self.assertLess(s.surge, 0.1)              # someone is answering: it gives way at once
-        s._surge(20.0)
-        self.assertEqual(s.surge_t, 0.0)
-
     def test_flow_never_wipes(self):
         s = D.DeepSynth(seed=1)
         s.set_state({"phase": "wipe", "duet": {"flow": 1, "attention": 0.5}})

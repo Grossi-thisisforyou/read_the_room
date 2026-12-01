@@ -15,8 +15,11 @@ h2{font-size:11px;letter-spacing:.18em;color:var(--dim);font-weight:400;margin:2
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint);margin-right:6px;vertical-align:1px}
 .live .dot{background:var(--ok)}
 .vol.top{display:inline-flex;background:none;border:0;padding:0;gap:6px;margin-right:12px;vertical-align:middle;font-size:12px}
-.vols{display:flex;gap:16px;margin:10px 0 2px}.vols .vol.top{flex:1;margin:0;min-width:0}
-.vol.top input{flex:1;min-width:0;width:auto}
+.vols{display:flex;gap:14px;margin:0 auto;align-items:flex-end}
+.vols .vol.top{display:flex;flex-direction:column;align-items:center;gap:3px;margin:0;font-size:10px}
+.vols .vol.top label{order:3;color:var(--dim);letter-spacing:.1em}
+.vols .vol.top b{order:2;min-width:0;font-size:11px;text-align:center}
+.vols .vol.top input{order:1;writing-mode:vertical-lr;direction:rtl;width:18px;height:80px;flex:none;margin:0;padding:0}
 .vol.top input:disabled{opacity:.3}
 #spkBox.off label,#spkBox.off b{color:var(--faint)}
 .vol.top b{min-width:2.4em;font-size:12px}
@@ -24,6 +27,7 @@ h2{font-size:11px;letter-spacing:.18em;color:var(--dim);font-weight:400;margin:2
 .fps{font-size:12px;color:var(--fg);margin-right:10px}.fps small{color:var(--dim)}
 .scrn{display:inline-block;min-width:22px;height:16px;line-height:14px;text-align:center;font-size:10px;border:1.5px solid var(--faint);border-radius:2px;color:var(--faint);margin-right:6px;vertical-align:-2px;opacity:.6}
 .scrn.on{border-color:var(--ok);color:#fff;background:var(--ok);opacity:1}
+.scol{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;margin-right:6px}.scol small{font-size:9px;color:var(--dim);margin-top:2px}.scol .scrn{margin-right:0}
 #bt{display:inline-block;margin-right:12px;color:var(--faint);opacity:.45;vertical-align:-3px}
 #bt svg{width:16px;height:16px;display:block}
 #bt.on{color:#338ced;opacity:1}#bt.idle{color:#338ced;opacity:.7}
@@ -101,8 +105,7 @@ html.crt #bt.on,html.crt #bt.idle{color:var(--fg)}
 h1{cursor:pointer}
 </style></head><body>
 
-<div class="top"><h1>INFINITE JEST · ENGINE</h1><span><span id="loop" class="fps">–</span><span class="scrn" id="sc1" title="screen 1 (TV)">1</span><span class="scrn" id="sc2" title="screen 2 (projector)">2</span><span id="bt" title="Bluetooth speaker: not connected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></span></div>
-<div class="vols"><span class="vol top"><label for="vol">tv</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></span><span class="vol top" id="spkBox" title="Bluetooth speaker: not connected"><label for="spk">spk</label><input id="spk" type="range" min="0" max="100" disabled><b id="spkV">–</b></span></div>
+<div class="top"><h1>INFINITE JEST · ENGINE</h1><div class="vols"><span class="vol top"><label for="vol">tv</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></span><span class="vol top" id="spkBox" title="Bluetooth speaker: not connected"><label for="spk">spk</label><input id="spk" type="range" min="0" max="100" disabled><b id="spkV">–</b></span></div><span><span id="loop" class="fps" hidden>–</span><span class="scol"><span class="scrn" id="sc1" title="screen 1 (TV)">1</span><small id="sf1">–</small></span><span class="scol"><span class="scrn" id="sc2" title="screen 2 (projector)">2</span><small id="sf2">–</small></span><span id="bt" title="Bluetooth speaker: not connected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></span></div>
 <div class="sub" id="meta">–</div>
 <div id="state">–</div>
 <div class="sub" id="inner">&nbsp;</div>
@@ -170,7 +173,7 @@ const lvl=(v,w,h)=>v>=h?'hot':v>=w?'warn':'';
 function setCls(id,c){const e=$(id);e.classList.remove('warn','hot');if(c)e.classList.add(c)}
 
 function machine(m){
-  (m.screens||[]).forEach((x,i)=>{const e=$('sc'+(i+1));if(!e)return;e.className='scrn'+(x.connected?' on':'');e.title=`screen ${i+1} (${x.name}, HDMI ${x.port}): ${x.connected==null?'unknown':x.connected?'connected':'nothing plugged in or switched off'}`});
+  (m.screens||[]).forEach((x,i)=>{const e=$('sc'+(i+1));if(!e)return;e.className='scrn'+(x.connected?' on':'');const f=$('sf'+(i+1));if(f)f.textContent=x.fps==null?'–':x.fps.toFixed(0)+' fps';e.title=`screen ${i+1} (${x.name}, HDMI ${x.port}): ${x.connected==null?'unknown':x.connected?'connected':'nothing plugged in or switched off'}`});
   const bt=m.bluetooth||{},be=$('bt');
   be.className=bt.connected?(bt.music?'on':'idle'):'';
   be.title=bt.connected?(bt.music?'Bluetooth speaker connected, music playing to it':'Bluetooth speaker connected, music not on it'):(bt.radio===false?'Bluetooth off':'Bluetooth speaker: not connected');
@@ -298,7 +301,10 @@ slider('vol','/api/volume');slider('spk','/api/speaker');
 
 
 // theme: tap the title to switch between the plain page and the CRT tube (remembered on this device)
-try{if(localStorage.getItem('ij-theme')==='crt'||location.hash==='#crt')document.documentElement.classList.add('crt')}catch(e){}
+// plain is the default; tapping the title switches to the CRT look and back, remembered on this device
+let theme='plain';try{theme=localStorage.getItem('ij-theme')||'plain'}catch(e){}
+if(location.hash==='#plain')theme='plain';if(location.hash==='#crt')theme='crt';
+if(theme==='crt')document.documentElement.classList.add('crt');
 document.querySelector('h1').onclick=()=>{const on=document.documentElement.classList.toggle('crt');try{localStorage.setItem('ij-theme',on?'crt':'plain')}catch(e){}};
 connect();tick();setInterval(tick,3000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});

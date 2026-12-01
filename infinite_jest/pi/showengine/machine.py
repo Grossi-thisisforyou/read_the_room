@@ -120,6 +120,8 @@ def _rss_mb(pid: int) -> float:
 class Machine:
     def __init__(self) -> None:
         self.show = None                 # the Duet, set by the app: its profile splits the picture loop
+        self.fps_tv = None               # callables set by the app: the TV's loop rate, and pictures shown on the wall
+        self.shown_wall = None
         self._lock = threading.Lock()
         self._prev: dict | None = None
         self._cache: tuple[float, dict] | None = None
@@ -305,6 +307,19 @@ class Machine:
             for f in glob.glob(f"/sys/class/drm/card*-HDMI-A-{i}/status"):
                 st = _read(f).strip() or st
             scr.append({"name": name, "port": i - 1, "connected": st == "connected" if st else None})
+        def call(f):
+            try:
+                return f() if f is not None else None
+            except Exception:
+                return None
+        tv = call(self.fps_tv)
+        scr[0]["fps"] = round(tv, 1) if tv is not None else None
+        shown = call(self.shown_wall)
+        cur["shown_wall"] = shown
+        if fresh and shown is not None and prev.get("shown_wall") is not None:
+            scr[1]["fps"] = round(max(0, shown - prev["shown_wall"]) / dt, 1)
+        else:
+            scr[1]["fps"] = None
         out["screens"] = scr
 
         # ---- services and aspects

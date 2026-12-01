@@ -554,12 +554,18 @@ class Duet:
             self.material.max_layers = 1                                         # one image per screen
             self.material.one = True
         # "one": only rare small glitches in calm phases (Baby 2026-12-01: "it can be more glitches"), storms on top
-        self._glitch_k = float(d.get("calm_glitch", 0.3)) if self.one else 1.0
+        # Baby, 2026-12-01, after seeing more of them: back to how it was, "it flowed more". The busier
+        # version stays behind [duet] more_glitches = true, to compare.
+        more = bool(d.get("more_glitches", False))
+        self._glitch_k = float(d.get("calm_glitch", 0.3 if more else 0.0)) if self.one else 1.0
+        self._storm_glitch = float(d.get("storm_glitch", 3.0 if more else 1.5))
         self.glitch.rate *= self._glitch_k
         # glitch storms (Baby, 2026-12-01): calm for a long while, then a burst, then calm again.
         # engine.state["storm"] (0..1) is the signal the music follows.
-        self.storm = rooms_layer.Storm(calm=(float(d.get("storm_calm_min_s", 120.0)), float(d.get("storm_calm_max_s", 600.0))),
-                                       storm=(float(d.get("storm_min_s", 30.0)), float(d.get("storm_max_s", 120.0)))) \
+        self.storm = rooms_layer.Storm(calm=(float(d.get("storm_calm_min_s", 120.0 if more else 300.0)),
+                                             float(d.get("storm_calm_max_s", 600.0 if more else 1800.0))),
+                                       storm=(float(d.get("storm_min_s", 30.0 if more else 25.0)),
+                                              float(d.get("storm_max_s", 120.0 if more else 100.0)))) \
             if d.get("storms", True) else None
         self.storm_level = 0.0
         self.darkface = rooms_layer.DarkFace(gap=(float(d.get("darkface_gap_min_s", 60.0)), float(d.get("darkface_gap_max_s", 300.0))),
@@ -1493,7 +1499,7 @@ class Duet:
             self.storm_level = self.storm.level(now)
         state["storm"] = round(self.storm_level, 3)    # the music follows this (0 calm .. 1 height of a storm)
         self.glitch.rate = float(self.mood["glitch"]) * (0.1 + 0.9 * min(1.0, self.attention * 2.0)) * self._glitch_k \
-            + float(self.cfg.get("storm_glitch", 3.0)) * self.storm_level
+            + self._storm_glitch * self.storm_level
         if self.wall is not None:                      # while the face grows, the wall dreams a little slower (CPU)
             self.wall.fps = self.wall_fps * (0.6 if showing else 1.0)
             # with someone there the voice, the ears and the model need the CPU: the dreams rest longer
@@ -2387,6 +2393,7 @@ class WallScreen(SecondScreen):
         try:
             self.duet.draw_wall(self.surface, now)
             self._present()
+            self.shown = getattr(self, "shown", 0) + 1      # pictures put on the projector (control page fps)
         except Exception as e:
             log.warning("wall screen failed (%s); closing it", e)
             self.close()

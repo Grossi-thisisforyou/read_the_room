@@ -921,10 +921,10 @@ def test_duet_keeps_its_body_when_switched_on_again(tmp_path):
 def test_glitch_storms_come_and_go_and_signal_the_music():
     import random
     from showengine import rooms_layer
-    st = rooms_layer.Storm(random.Random(4), calm=(120, 600), storm=(30, 120))
+    st = rooms_layer.Storm(random.Random(4), calm=(300, 1800), storm=(25, 100))
     levels = [st.level(t * 0.5) for t in range(int(4 * 3600 / 0.5))]          # four hours
     calm = sum(1 for x in levels if x == 0.0) / len(levels)
-    assert 0.6 < calm < 0.97 and max(levels) > 0.5 and st.n >= 10             # calm more than not, many storms
+    assert 0.8 < calm < 0.995 and max(levels) > 0.5 and st.n >= 3             # mostly calm, real storms
     eng, clock, duet, audio = duet_engine()
     duet.update(eng.state, 0.0) if hasattr(duet, "update") else None
     assert "storm" in eng.state or duet.storm is not None
@@ -1156,7 +1156,7 @@ def test_one_look_is_one_image_slow_and_monochrome():
     import numpy as np
     from showengine import rooms_layer
     eng, clock, duet, audio = duet_engine()
-    assert duet.one and duet.glitch.rate < 0.5 and duet.material.max_layers == 1
+    assert duet.one and duet.glitch.rate == 0.0 and duet.material.max_layers == 1
     a = np.random.default_rng(2).integers(0, 255, (40, 60, 3)).astype(np.uint8)
     m = rooms_layer.duotone(a, (200, 60, 120), 1.0)
     spread = m.astype(int).std(axis=(0, 1))
@@ -1436,3 +1436,10 @@ def test_what_it_made_and_met_is_counted_for_good(tmp_path):
     duet2._recite(["a window that looks at the other window"], 20.0)
     assert duet2.tally.n["poems"] == 5
     assert duet2.tally.n["rooms"] == 3
+
+
+def test_the_picture_is_as_calm_as_before_unless_more_glitches_is_asked_for():
+    eng, clock, duet, audio = duet_engine()
+    assert duet._glitch_k == 0.0 and duet._storm_glitch == 1.5 and duet.storm.calm == (300.0, 1800.0)
+    eng, clock, duet, audio = duet_engine(more_glitches=True)
+    assert duet._glitch_k == 0.3 and duet._storm_glitch == 3.0 and duet.storm.calm == (120.0, 600.0)

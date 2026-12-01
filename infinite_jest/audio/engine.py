@@ -91,6 +91,9 @@ def _make_synth(cfg, volume):
     if style == "ambient":
         from .ambient import AmbientSynth
         return AmbientSynth(seed=seed, volume=volume, threaded=True)
+    if style == "deep_surge":       # the later version (Stoersignal drone, foghorn, loud bass surges): kept to compare
+        from .deep_surge import DeepSynth
+        return DeepSynth(seed=seed, volume=volume, threaded=True)
     if style != "deep":
         print("[audio] unknown audio_style %r; using deep" % (style,), file=sys.stderr)
     from .deep import DeepSynth
