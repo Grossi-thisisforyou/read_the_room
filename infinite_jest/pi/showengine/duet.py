@@ -58,6 +58,23 @@ GENERIC = {
 }
 
 
+def _personal_import():
+    """The questions the room would like to learn the answers to (infinite_jest/personal), or None."""
+    try:
+        from infinite_jest.personal import talk as pt      # type: ignore
+        return pt
+    except Exception:
+        try:
+            import importlib.util
+            p = os.path.join(IJ, "personal", "talk.py")
+            spec = importlib.util.spec_from_file_location("ij_personal_talk", p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+        except Exception:
+            return None
+
+
 def _dream_import():
     try:
         from infinite_jest.dream import net      # type: ignore
@@ -343,6 +360,15 @@ class Duet:
         self.reply_wait = float(d.get("reply_wait_s", 14.0))
         self._pending: dict | None = None
         self._visit_words: set = set()       # its replies of this visit (they may carry the visitor's words)
+        pt = _personal_import() if d.get("personal", True) else None
+        try:
+            self.personal = pt.Talk() if pt is not None else None      # what it would like to learn, at five depths
+        except Exception:
+            self.personal = None
+        self._bend = {"tone": 0.0, "pace": 0.0}   # how this person's answers lean the body (warm/dark, fast/slow)
+        self.motifs: list = []               # their own image words, in memory for the visit only
+        self.look: dict | None = None        # how the person looks, in words from the eyes (this visit only)
+        self._intent = None
         self._opening = 0.0
         self._last_was_q = False
         self.used: set = set()        # every line it has said since it was switched on: none comes twice
@@ -412,6 +438,7 @@ class Duet:
         self._cue_onset = -1e9
         self._cue_checked = -1e9
         self._cue_misses = 0
+        self._openers_t = -1e9
         self.cue_checks = 0                  # how often sound was turned into words to look for a hello
         self._prof = {"t": time.monotonic(), "n": 0, "update": 0.0, "tv": 0.0, "wall": 0.0, "hear": 0.0, "think": 0.0}
         self._open: dict | None = None       # the opening line that is due as soon as the visit is on
@@ -420,6 +447,7 @@ class Duet:
         self._named = ""                     # who it has greeted by name in this visit
         if engine is not None and hasattr(engine, "control_hooks"):
             engine.control_hooks["recognised"] = self.recognised
+            engine.control_hooks["seen"] = self.seen
             engine.control_hooks["hello"] = lambda arg=None: self._hello(self._last_now)
         if engine is not None and hasattr(engine, "answer_hooks"):
             engine.answer_hooks.append(self.on_answer)
@@ -519,9 +547,10 @@ class Duet:
         talk_share = (sum({"none": 0.0, "short": 0.5, "long": 1.0}[k] for k in last) / len(last)) if last else 0.5
         stir = min(1.0, self._meal["motion"] * 2.0)
         e, m = self._entry, self.mood
-        want = {"dark": e["dark"] + 0.4 * (0.5 - talk_share),
-                "warm": e["warm"] + 0.45 * (talk_share - 0.5),
-                "pace": e["pace"] + 0.3 * (talk_share - 0.4) + 0.25 * (stir - 0.4),
+        b = self._bend
+        want = {"dark": e["dark"] + 0.4 * (0.5 - talk_share) - 0.5 * b["tone"],
+                "warm": e["warm"] + 0.45 * (talk_share - 0.5) + 0.5 * b["tone"],
+                "pace": e["pace"] + 0.3 * (talk_share - 0.4) + 0.25 * (stir - 0.4) + b["pace"],
                 "glitch": e["glitch"] + 0.25 * (0.5 - talk_share) + 0.2 * (stir - 0.4)}
         for k, v in want.items():
             m[k] += (min(1.0, max(0.0, v)) - m[k]) * 0.12
@@ -540,8 +569,7 @@ class Duet:
         if self.tv != "flow":                               # in a conversation: never switch person halfway
             if self.guest is not None and gid in (str(self.guest.get("guest_id", "")).lower(),
                                                   os.path.basename(self.guest["_dir"]).lower()):
-                self._named = gid
-                self._say(self.lines["hello"].replace("hello", "hi", 1), now)
+                self._named = gid                           # already talking with them: nothing is added
             return
         self._want_guest = gid
         self._apply_guest()
@@ -549,9 +577,60 @@ class Duet:
             return
         self._named = gid
         self._cue_last = now                                # no "who are you?" on top of the name
-        self.words.ask(self.guest, self.mood, avoid=self._recent(), facts=self._facts())   # a first question out of what it knows
-        self._open = {"line": self.lines["hello"].replace("hello", "hi", 1), "t": now}
-        self._hold_until = now + 30.0
+        # the greeting is made now, from their name and their file; until it is there the room is
+        # turned to them and silent
+        name = str(self.guest.get("name_spoken") or str(self.guest.get("name") or "").split(" ")[0]).strip().lower()
+        if self.personal is not None:
+            self.personal.known = {"name": name}
+        self.words.welcome(name, "; ".join(self._facts()[:6]), self._recent())
+        self._open = {"line": "", "welcome": True, "t": now}
+        self._hold_until = now + 45.0
+
+    def seen(self, arg: Any = None) -> None:
+        """What the eyes make of the person, in words (never a picture): how they are dressed, their
+        hair, their expression. Kept for the visit only and given to the local model as things it knows
+        about the person; None when the room is empty."""
+        if not isinstance(arg, dict):
+            self.look = None
+            return
+        text = " ".join(str(arg.get("text") or "").split())[:200]
+        mood = str(arg.get("expression") or "").strip().lower()[:20]
+        old = self.look or {}
+        self.look = {"text": text or old.get("text", ""), "expression": mood or old.get("expression", "")}
+
+    def _appearance(self) -> str:
+        v = self.look or {}
+        bits = [v.get("text", "").rstrip(". "), (v["expression"] + " right now") if v.get("expression") else ""]
+        return "; ".join(b for b in bits if b)
+
+    def _learn_next(self, a: dict, text: str) -> dict | None:
+        """The answer goes to the list of things the room would like to learn (infinite_jest/personal):
+        it bends the body a little, decides whether the next question may go deeper, and hands back what
+        to learn next. Right after someone has said who they are, that is their name and what it means."""
+        t = self.personal
+        if t is None:
+            return None
+        try:
+            was = a.get("intent") or {"id": "hello", "depth": 0, "feeds": ["words", "mood"]}
+            nudge = t.hear(was, text)
+            bend = nudge.get("mood_bend") or {}
+            self._bend["tone"] = min(0.6, max(-0.6, self._bend["tone"] + float(bend.get("tone", 0.0))))
+            self._bend["pace"] = min(0.4, max(-0.4, self._bend["pace"] + float(bend.get("pace", 0.0))))
+            self.motifs = (self.motifs + [w for w in nudge.get("paint", []) if w not in self.motifs])[-12:]
+            self._drift()
+            first = next((i for i in t.intents if i["id"] == "name_meaning"), None)
+            if was["id"] == "hello" and first is not None and "name_meaning" not in t.used and not t.known.get("name"):
+                t.used.add("name_meaning")
+                t.at_depth += 1
+                nxt = first
+            else:
+                nxt = t.next()
+            self._intent = nxt
+            return nxt
+        except Exception:
+            log.info("duet: the question list failed; it goes on without", exc_info=True)
+            self._intent = None
+            return None
 
     def _forget(self) -> None:
         """The visit is over: every word of theirs goes, also where it may sit inside a line of its own."""
@@ -559,6 +638,11 @@ class Duet:
         self.words.lines, self.words.questions, self.words.replies, self.words.said_back = [], [], {}, None
         self.used -= self._visit_words
         self._visit_words = set()
+        self._bend, self.motifs, self._intent = {"tone": 0.0, "pace": 0.0}, [], None
+        self.look = None
+        if self.personal is not None:
+            self.personal.reset()
+            self.personal.known = {}
 
     def _hello(self, now: float) -> None:
         """Someone said hi: the conversation in which it gets to know them begins."""
@@ -568,7 +652,9 @@ class Duet:
             if self.guest is not None and not self._named:  # nobody was named: this is someone it does not know,
                 self._want_guest = None                     # and nothing from anyone's file is used for them
                 self._apply_guest()
-            self._open = {"line": "hi. who are you?", "ask": True, "t": now}
+            # its answer was made by the local model while the room was alone; without one it turns
+            # to them and listens (no stock sentence)
+            self._open = {"line": self._fresh(self.words.openers) or "", "ask": True, "t": now}
 
     def _listen_for_hello(self, now: float, fresh: bool) -> None:
         """A voice while nobody is being talked to: a few seconds are turned into words, looked at
@@ -795,6 +881,10 @@ class Duet:
 
         if self.hello_cue:
             self._listen_for_hello(now, fresh)
+        if (self.exchange and self.tv == "flow" and len(self.words.openers) < 3 and not self.words.busy
+                and not self.hearing.busy and now - self._openers_t > 90.0):
+            self._openers_t = now                           # alone: think of how to answer the next hello
+            self.words.greetings(self._recent())
         if eng is not None and self._hold_until > getattr(eng, "hold_until", 0.0):
             eng.hold_until = self._hold_until               # spoken to or named: the visit is on
         if self._open is not None and now - self._open["t"] > 20.0:
@@ -831,11 +921,11 @@ class Duet:
             self.tv_t = now
             if self.tv == "hello":
                 o, self._open = self._open, None
-                line = o["line"] if o else self.lines["hello"]
+                line = o["line"] if o else (self.lines["hello"] if not self.exchange else "")
                 self._say(line, now)
                 self._next_address = now + 9.0
-                self._pending = None
-                self._opening = 0.0 if (o and o.get("ask")) else now
+                self._pending = {"t": now} if (o and o.get("welcome")) else None    # the greeting is on its way
+                self._opening = 0.0
                 if o and o.get("ask"):                      # "who are you?": it listens for the answer
                     start = now + 1.0 + 0.075 * len(line)
                     self.asking = {"q": line, "from": start, "until": start + self.listen_s, "voiced": 0.0, "last": now}
@@ -1031,7 +1121,9 @@ class Duet:
                         # now, and says nothing at all when nothing was said
                         if text:
                             pairs = [(q, t) for q, _k, t in self.profile if t]
-                            self.words.reply(pairs, "; ".join(self._facts()[:6]) if self.guest and self._named else "", self._recent())
+                            about = [x for x in ("; ".join(self._facts()[:6]) if self.guest and self._named else "",
+                                                 self._appearance()) if x]
+                            self.words.reply(pairs, "; ".join(about), self._recent(), learn=self._learn_next(a, text))
                             self._pending = {"t": now}
                             self._hold_until = max(self._hold_until, now + 35.0)
                         self._next_address = now
@@ -1086,21 +1178,10 @@ class Duet:
                 self._say(said, now)
                 self._visit_words.add(talk.norm(said))
                 listen(said, now + 1.0 + 0.075 * len(said))
+                if self._intent is not None:
+                    self.asking["intent"] = self._intent
             else:                                               # nothing good came: silence, and an open ear
                 listen("", now)
-            return
-        if self._opening:                                       # just named: one question out of what it knows
-            if now < self._next_address:
-                return
-            if self.words.busy and now - self._opening < self.reply_wait:
-                return
-            self._opening = 0.0
-            # one question out of what it knows of them (made just now, or written for this guest);
-            # if there is none it has said hi and simply listens
-            q = self._fresh(self.words.questions) or self._fresh(list(self.extra.get("questions") or []))
-            if q:
-                self._say(q, now)
-            listen(q or "", now + (1.0 + 0.075 * len(q) if q else 0.0))
             return
         if self._voice_now() and now > self._spoke_until:       # they speak without being asked: it listens
             listen("", now - 0.5)
@@ -1384,7 +1465,7 @@ class Duet:
                "turns": self.turns, "arc": round(self.arc, 2), "said": len(self.used),
                "attention": round(self.attention, 2), "fed": self.fed,
                "body": {k: round(float(self.mood[k]), 2) for k in ("dark", "pace", "warm", "glitch")},
-               "starts_on": self.start_on, "hello_checks": self.cue_checks,
+               "starts_on": self.start_on, "depth": getattr(self.personal, "depth", None), "hello_checks": self.cue_checks,
                "profile": getattr(self, "profile_line", ""), "face_cover": self.face_cover.kind if self.face_cover else "off",
                "mix": {k: round(v, 2) for k, v in self.collage.WEIGHTS.items()},
                "speech_to_text": self.hearing.available(), "understood": self.hearing.heard,
@@ -1464,6 +1545,7 @@ class LiveWords:
         self.questions: list[str] = []      # things to ask
         self.replies: dict[str, list[str]] = {}
         self.said_back: str | None = None   # the answer to what the person just said
+        self.openers: list[str] = []        # answers to a hello, made ahead of time
         self.busy = False
         self.asked = 0
         self.got = 0
@@ -1503,23 +1585,53 @@ class LiveWords:
     REPLY = ("You are a presence in a dark room, talking with one person who came in. You want to get to "
              "know them. Answer what they just said in a few plain lowercase words, then ask one short "
              "question that follows from it. At most 25 words in all, on one line. Never remark on silence, "
-             "waiting, or not answering. Never offer help or assistance. Never mention screens, cameras, "
+             "waiting, or not answering. Never offer help or assistance. Never say that you see or watch them. Never mention screens, cameras, "
              "microphones, recordings, files, archives, data, pictures, footage, machines, or how you work. "
              "No names of brands or artists, no emojis, no quotation marks.")
 
-    def reply(self, pairs: list, about: str = "", avoid: list[str] | None = None) -> None:
+    def reply(self, pairs: list, about: str = "", avoid: list[str] | None = None, learn: dict | None = None) -> None:
         """Answer the person: the last real exchanges go to the model as the dialogue they were, and
         it gives back one reply with one follow-up question (in self.said_back, or nothing)."""
         if self.busy:
             return
         self.busy = True
         self.said_back = None
-        msgs = [{"role": "system", "content": self.REPLY + ((" What you know about them: " + about) if about else "")
+        want = ""
+        if learn:                                 # what it would like to learn next; the wording is the model's own
+            want = (f" With your question, try to learn: {learn.get('learn', '')}. Questions of that kind (never copy "
+                    f"them, find your own words, start from what they said): {' | '.join(learn.get('seeds') or [])}.")
+        msgs = [{"role": "system", "content": self.REPLY + want + ((" What you know about them: " + about) if about else "")
                  + self._avoid(avoid)}]
         for q, text in pairs[-4:]:
             if q:
                 msgs.append({"role": "assistant", "content": q})
             msgs.append({"role": "user", "content": text})
+        threading.Thread(target=self._run, args=(msgs, "reply"), name="ij-words", daemon=True).start()
+
+    def greetings(self, avoid: list[str] | None = None) -> None:
+        """Ways to answer a hello, made ahead of time while the room is alone (self.openers), so that
+        the answer is there the moment someone speaks, and is never the same sentence twice."""
+        if self.busy:
+            return
+        self.busy = True
+        msgs = [{"role": "system", "content": self.REPLY},
+                {"role": "user", "content": "Someone you have never met has just come in and said hello. Write four "
+                 "different lines you could answer with. In each you greet them back and ask who they are, in your "
+                 "own way, in at most eight words. One per line, no numbering." + self._avoid(avoid)}]
+        threading.Thread(target=self._run, args=(msgs, "openers"), name="ij-words", daemon=True).start()
+
+    def welcome(self, name: str, about: str = "", avoid: list[str] | None = None) -> None:
+        """Someone it knows has come in: one greeting with their first name and one question out of
+        what it knows of them (in self.said_back, or nothing)."""
+        if self.busy:
+            return
+        self.busy = True
+        self.said_back = None
+        msgs = [{"role": "system", "content": self.REPLY},
+                {"role": "user", "content": f"Someone you know has just come in. Their first name is {name}. "
+                 + (f"What you know about them: {about}. " if about else "")
+                 + "Greet them by their first name in a few words, then ask one short question that comes from what "
+                 "you know about them. At most 20 words, on one line." + self._avoid(avoid)}]
         threading.Thread(target=self._run, args=(msgs, "reply"), name="ij-words", daemon=True).start()
 
     @staticmethod
@@ -1570,6 +1682,11 @@ class LiveWords:
                 self.got += 1
                 return
             new = clean_lines(text)
+            if front == "openers":
+                with self._lock:
+                    self.openers = ([x for x in new if x.endswith("?") and x not in self.openers] + self.openers)[:8]
+                self.got += len(new)
+                return
             qs = [x for x in new if x.endswith("?")]
             st = [x for x in new if not x.endswith("?")]
             with self._lock:

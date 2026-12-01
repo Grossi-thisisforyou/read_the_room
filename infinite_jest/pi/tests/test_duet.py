@@ -728,6 +728,9 @@ def test_saying_hi_starts_the_conversation_and_it_asks_who_they_are():
             return True
     eng, clock, duet, audio = duet_engine(talk_start="hello")
     duet.hearing = ears = Ears()
+    duet.words.greetings = lambda avoid=None: None            # (no model here)
+    assert duet.words.openers == []
+    duet.words.openers = ["hello you. who are you?", "hi. what do they call you?"]   # as the model made them
     run(eng, clock, 120, HERE_DATA)
     assert duet.tv == "flow" and not audio.said               # someone is there: it dreams on and waits
     ears.say = "what a strange room"
@@ -736,55 +739,74 @@ def test_saying_hi_starts_the_conversation_and_it_asks_who_they_are():
     run(eng, clock, 6, HERE_DATA)
     ears.say = "Hello? Anybody?"
     run(eng, clock, 8, SPEAKS)
-    assert audio.said == ["hi. who are you?"] and duet.tv in ("hello", "face")
+    assert len(audio.said) == 1 and audio.said[0] in ("hello you. who are you?", "hi. what do they call you?")
+    assert duet.tv in ("hello", "face")
     assert duet.asking is not None or duet.turns >= 1         # and it listens for the answer
 
 
 def test_a_guest_who_is_seen_is_named_and_their_file_is_used(tmp_path, monkeypatch):
     from showengine import duet as D
     guest_dir(tmp_path, monkeypatch)
-    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello")
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange")
     run(eng, clock, 20, EMPTY)
+    asked = []
+
+    def welcome(name, about="", avoid=None):
+        asked.append((name, about))
+        duet.words.said_back = "kim. you are back. what did you pack this time?"
+    duet.words.welcome = welcome
     eng.control_hooks["recognised"]("nobody-by-that-name")
     eng.control_hooks["recognised"]("kim")
-    run(eng, clock, 15, EMPTY)                                # nobody at the phone: being seen starts the visit
-    assert audio.said[0] == "hi, kim." and duet.fork == "vetted"
+    run(eng, clock, 20, EMPTY)                                # nobody at the phone: being seen starts the visit
+    assert asked == [("kim", "they moved eleven times")]      # the greeting is made from their name and file
+    assert audio.said == ["kim. you are back. what did you pack this time?"] and duet.fork == "vetted"
+    assert duet.asking is not None                            # and it listens
     eng.control_hooks["recognised"]("kim")
     run(eng, clock, 5, EMPTY)
-    assert audio.said.count("hi, kim.") == 1                 # once
+    assert len(audio.said) == 1 and len(asked) == 1           # once
 
 
 def test_it_only_speaks_in_exchange_and_is_patient_with_silence(tmp_path, monkeypatch):
     from showengine import talk
-    guest_dir(tmp_path, monkeypatch)
     eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange")
     asked = []
 
-    def reply(pairs, about="", avoid=None):
+    learns = []
+
+    def reply(pairs, about="", avoid=None, learn=None):
         asked.append(list(pairs))
+        learns.append(learn["id"] if learn else None)
         duet.words.said_back = "anna. where did you come from, anna?"
     duet.words.reply = reply
     run(eng, clock, 300, HERE_DATA)
     assert audio.said == [] and duet.tv == "flow"             # five minutes of someone there: not a word
+    duet.words.openers = ["oh. hello. who are you?"]          # made by the model while the room was alone
     eng.control_hooks["hello"]()
     run(eng, clock, 4, HERE_DATA)
-    assert audio.said == ["hi. who are you?"]
+    assert audio.said == ["oh. hello. who are you?"]
     run(eng, clock, 60, HERE_DATA)                            # no answer for a minute
-    assert audio.said == ["hi. who are you?"] and duet.asking is not None   # patient: the question stays open
+    assert audio.said == ["oh. hello. who are you?"] and duet.asking is not None   # patient: the question stays open
+    eng.handle(P.make(P.CONTROL, {"cmd": "seen", "arg": {"text": "black coat, short bleached hair.", "expression": "smiling"}}), "control")
+    assert duet._appearance() == "black coat, short bleached hair; smiling right now"
     duet.on_answer("i am anna")
     run(eng, clock, 5, HERE_DATA)
-    assert asked == [[("hi. who are you?", "i am anna")]]     # the model gets the exchange as it was
+    assert asked == [[("oh. hello. who are you?", "i am anna")]]     # the model gets the exchange as it was
+    assert learns == ["name_meaning"]                         # after the name: what the name means
     assert audio.said[-1] == "anna. where did you come from, anna?" and len(audio.said) == 2
     run(eng, clock, 120, HERE_DATA)
     assert len(audio.said) == 2                               # and then it waits again, quietly
     duet.words.said_back = None
-    duet.words.reply = lambda pairs, about="", avoid=None: None    # the model has nothing: silence, no stock line
-    duet.on_answer("from the north")
+    duet.words.reply = lambda pairs, about="", avoid=None, learn=None: learns.append(learn and learn["id"])
+    warm = duet.mood["warm"]
+    duet.on_answer("it means grace. my mother loved that name, i still feel her when i hear it. i miss her")
     run(eng, clock, 30, HERE_DATA)
-    assert len(audio.said) == 2
+    assert len(audio.said) == 2                               # the model had nothing: silence, no stock line
+    assert learns[1] not in (None, "name_meaning") and duet.personal.depth >= 1   # an open answer: it may go deeper
+    assert duet.mood["warm"] != warm                          # and what they said has leaned the room
     assert not [x for x in audio.said if talk.technical(x)]
     run(eng, clock, 120, EMPTY)                               # they go: their words go too
     assert duet.profile == [] and duet.echo == [] and talk.norm("anna. where did you come from, anna?") not in duet.used
+    assert duet.personal.heard == [] and duet.personal.depth == 0 and duet.motifs == [] and duet.look is None
 
 
 def test_alone_both_screens_are_colours_and_not_the_same(tmp_path):
@@ -821,3 +843,16 @@ def test_looking_for_a_hello_has_a_budget_when_the_room_is_noisy():
         run(eng, clock, 1, SPEAKS)
         run(eng, clock, 1, EMPTY)
     assert 3 <= duet.cue_checks <= 12 and not audio.said      # (it was 50 when every sound was checked)
+
+
+def test_without_a_made_answer_a_hello_gets_attention_not_a_stock_sentence():
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange")
+    duet.words.greetings = lambda avoid=None: None
+    duet.words.reply = lambda pairs, about="", avoid=None, learn=None: setattr(duet.words, "said_back", "anna. what brings you here?")
+    run(eng, clock, 30, HERE_DATA)
+    eng.control_hooks["hello"]()
+    run(eng, clock, 8, HERE_DATA)
+    assert audio.said == [] and duet.tv in ("hello", "face")  # it turns to them and listens
+    duet.on_answer("i am anna")
+    run(eng, clock, 6, HERE_DATA)
+    assert audio.said == ["anna. what brings you here?"]
