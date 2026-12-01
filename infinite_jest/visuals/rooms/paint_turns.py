@@ -39,16 +39,23 @@ def main():
     p.add_argument("--room-share", type=float, default=0.35)
     p.add_argument("--rooms-max", type=int, default=120)
     p.add_argument("--rest", type=float, default=120)
+    p.add_argument("--live", action="store_true",
+                   help="cook everything live: only rooms, painted during visits from what the visitor shares "
+                        "(short rest), and slowly when the room is empty (the room's own dreaming)")
+    p.add_argument("--live-rest", type=float, default=5, help="rest between rooms while someone is here")
     p.add_argument("gen_args", nargs=argparse.REMAINDER, help="after --: options for generate.py")
     a = p.parse_args()
     gen_args = [x for x in a.gen_args if x != "--"]
     rng = random.Random()
     while True:
-        make_rooms.wait_until_calm()
-        if rng.random() < a.room_share:
+        make_rooms.wait_until_calm(live=a.live)
+        here = os.path.exists(make_rooms.PAUSE_FILE)
+        if a.live or rng.random() < a.room_share:
             cmd = [sys.executable, os.path.join(HERE, "make_rooms.py"), "--painter", "sdcpp",
                    "--sd-bin", a.sd_bin, "--model", a.model, "--threads", str(a.threads),
                    "--steps", "1", "--size", "384", "--count", "1", "--forget", "--max", str(a.rooms_max)]
+            if a.live:
+                cmd.append("--live")
             if a.taesd:
                 cmd += ["--taesd", a.taesd]
         else:
@@ -57,7 +64,7 @@ def main():
             if a.taesd and "--taesd" not in " ".join(gen_args):
                 cmd += ["--", "--taesd", a.taesd]
         subprocess.run(cmd)
-        time.sleep(a.rest)
+        time.sleep(a.live_rest if (a.live and here) else a.rest)
 
 
 if __name__ == "__main__":

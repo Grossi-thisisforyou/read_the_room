@@ -36,6 +36,7 @@ sys.path.insert(0, HERE)
 import rooms  # noqa: E402
 
 PAUSE_FILE = "/tmp/infinite_jest_busy"
+LIVE = False      # --live: paint WHILE a visitor is here (from what they share), never pause for them
 WISH_FILE = "/dev/shm/ij-room-wish.json"     # written by the show: room and colour TAGS only, never words
 
 
@@ -95,7 +96,7 @@ class SdCpp:
         self.name = os.path.basename(self.model)
 
     def paint(self, prompt, negative, seed, steps, size, out):
-        wait_until_calm()
+        wait_until_calm(live=LIVE)
         cmd = (["nice", "-n", "15"] if shutil.which("nice") else []) + \
               (["ionice", "-c3"] if shutil.which("ionice") else []) + [
             self.sd_bin, "-m", self.model, "-p", prompt, "-n", negative,
@@ -106,7 +107,7 @@ class SdCpp:
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         paused = False
         while p.poll() is None:
-            busy = os.path.exists(PAUSE_FILE)
+            busy = os.path.exists(PAUSE_FILE) and not LIVE
             if busy != paused:
                 p.send_signal(19 if busy else 18)      # SIGSTOP / SIGCONT
                 paused = busy
@@ -135,11 +136,11 @@ def other_painter_running():
     return bool(out.strip())
 
 
-def wait_until_calm():
+def wait_until_calm(live=False):
     said = ""
     while True:
         t = cpu_temp()
-        if os.path.exists(PAUSE_FILE):
+        if os.path.exists(PAUSE_FILE) and not live:
             why = "a visitor is here"
         elif t is not None and t > HOT_C or (said.startswith("hot") and t is not None and t > COOL_C):
             why = "hot (%.0f C), cooling down" % t
@@ -217,10 +218,14 @@ def main(argv=None):
     p.add_argument("--strength", type=float, default=0.65, help="how far the palette grade pulls (0-1)")
     p.add_argument("--palette", choices=sorted(rooms.PALETTES), help="force one palette")
     p.add_argument("--seed", type=int)
+    p.add_argument("--live", action="store_true",
+                   help="paint while a visitor is here, from what they share (nothing prepared ahead)")
     p.add_argument("--wish-file", default=WISH_FILE, help="tags from the show's last visits ('' = ignore)")
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
     a.bank = os.path.abspath(os.path.expanduser(a.bank))
+    global LIVE
+    LIVE = a.live
     rng = random.Random(a.seed)
     deck = rooms.Deck(random.Random(a.seed))
     painter = None
