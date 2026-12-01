@@ -204,6 +204,7 @@ class Runner:
             engine.extra_status = self.duet.status
             self.duet.start()
         hub = Hub(engine, self.cfg)
+        hub.machine.show = self.duet        # its once-a-minute profile splits the picture loop between aspects
         await hub.start()
         sdnotify.notify("READY=1")
 

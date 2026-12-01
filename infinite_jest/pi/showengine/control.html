@@ -1,53 +1,252 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Infinite Jest control</title>
+<title>Infinite Jest engine</title>
+<!-- ij-extras -->
 <style>
-:root{--bg:#0a0a0a;--fg:#e0e0e0;--dim:#6b6b6b;--red:#c0392b;--gold:#e8c547}
-body{background:var(--bg);color:var(--fg);font:15px/1.4 ui-monospace,Menlo,monospace;margin:0;padding:16px}
-h1{font-size:18px;letter-spacing:.2em;margin:0 0 12px;color:var(--red)}
-.big{font-size:42px;letter-spacing:.05em;margin:4px 0}
-.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-button{background:#1a1a1a;color:var(--fg);border:1px solid #333;padding:10px 14px;font:inherit;cursor:pointer}
-button:hover{border-color:var(--gold)}
-#bar{height:10px;background:#1a1a1a}#bar i{display:block;height:100%;background:var(--red);width:0}
-pre{color:var(--dim);white-space:pre-wrap;font-size:12px}
-.sw{display:inline-block;width:22px;height:22px;margin-right:3px;vertical-align:middle}
+:root{--bg:#0a0a0a;--card:#121212;--line:#262626;--fg:#e6e6e6;--dim:#8a8a8a;--faint:#4a4a4a;--red:#c0392b;--gold:#e8c547;--ok:#0aac23;
+--a-dream:#338ced;--a-ears:#e76624;--a-eyes:#00a888;--a-mouth:#d28e05;--a-subconscious:#e24d8b;--a-personal:#0aac23;--a-interaction:#9887ef;--a-system:#6b6b6b}
+*{box-sizing:border-box}
+html,body{background:var(--bg)}
+body{color:var(--fg);font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;margin:0;padding:16px;max-width:980px;margin-inline:auto}
+h1{font-size:15px;letter-spacing:.22em;margin:0;color:var(--red);font-weight:700}
+h2{font-size:11px;letter-spacing:.18em;color:var(--dim);font-weight:400;margin:22px 0 8px;text-transform:uppercase}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.sub{color:var(--dim);font-size:12px;margin-top:4px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint);margin-right:6px;vertical-align:1px}
+.live .dot{background:var(--ok)}
+#state{font-size:24px;letter-spacing:.06em;margin:14px 0 2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(min-width:720px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
+.tile{background:var(--card);border:1px solid var(--line);padding:10px 10px 9px;min-width:0}
+.tile .k{font-size:10px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+.tile .v{font-size:24px;margin:2px 0 6px;white-space:nowrap}
+.tile .v small{font-size:12px;color:var(--dim)}
+.tile .n{font-size:11px;color:var(--dim);min-height:2.8em}
+.meter{height:6px;background:#1e1e1e;border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--fg);border-radius:3px;width:0;transition:width .4s}
+.warn{color:var(--gold)!important}.hot{color:var(--red)!important}
+.stack{display:flex;height:22px;gap:2px;background:#1a1a1a;border-radius:4px;overflow:hidden}
+.stack i{display:block;height:100%;min-width:0;transition:flex-basis .4s}
+.legend{font-size:11px;color:var(--dim);margin:6px 0 2px}
+.asp{display:grid;grid-template-columns:12px minmax(0,1fr) 54px 64px;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.asp .sw{width:10px;height:10px;border-radius:2px}
+.asp .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asp .pc{text-align:right;font-size:15px}
+.asp .mm{text-align:right;color:var(--dim);font-size:12px}
+.asp .bar{grid-column:2/5;height:4px;background:#1a1a1a;border-radius:2px;overflow:hidden}
+.asp .bar i{display:block;height:100%;border-radius:2px}
+.asp .pt{grid-column:2/5;font-size:11px;color:var(--dim)}
+.bud{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:4px 8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.bud .u{text-align:right;font-size:13px}
+.bud .t{grid-column:1/3;height:8px;background:#1a1a1a;border-radius:4px;position:relative}
+.bud .t i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--fg)}
+.bud .t b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--gold)}
+.bud .d{grid-column:1/3;font-size:11px;color:var(--dim)}
+.cores{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.core{background:var(--card);border:1px solid var(--line);padding:8px}
+.core .col{height:56px;background:#1a1a1a;border-radius:3px;position:relative;overflow:hidden;margin:6px 0}
+.core .col i{position:absolute;left:0;right:0;bottom:0;background:var(--fg);border-radius:3px;height:0;transition:height .4s}
+.core .k{font-size:10px;color:var(--dim)}.core .v{font-size:15px}
+.spark{background:var(--card);border:1px solid var(--line);padding:8px 10px}
+.spark svg{display:block;width:100%;height:64px}
+.spark .k{display:flex;justify-content:space-between;font-size:11px;color:var(--dim)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
+th{color:var(--dim);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
+td.r,th.r{text-align:right}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+button,input{background:#1a1a1a;color:var(--fg);border:1px solid #333;padding:10px 12px;font:inherit;border-radius:3px}
+button{cursor:pointer}button:hover,button:focus-visible{border-color:var(--gold);outline:none}
+.vol{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);padding:10px}
+.vol input{flex:1;padding:0;accent-color:var(--gold);min-width:0}
+.vol b{min-width:3.5em;text-align:right}
+.foot{color:var(--faint);font-size:11px;margin:24px 0 8px}
 </style></head><body>
-<h1>INFINITE JEST · ENGINE</h1>
-<div id="conn">connecting…</div>
-<div class="big" id="phase">–</div>
-<div id="old"><span id="scene"></span> · <span id="tempo"></span> bpm · hook <span id="hook">–</span></div>
-<div id="pal" style="margin:8px 0"></div>
-<div id="bar"><i></i></div>
-<div class="row">
-<span class="old"><button data-cmd="next">next phase</button><button data-cmd="wipe">wipe now</button></span>
-<button data-cmd="blackout">blackout on/off</button>
-<button data-cmd="demo">pretend someone is here (5 min) on/off</button>
-<button data-cmd="guest" data-arg="001">next visitor: vetted guest 001</button><button data-cmd="guest" data-arg="">next visitor: unknown</button>
-<input id="gid" placeholder="guest folder name" size="16"><button id="gset">next visitor: this guest</button>
-<button id="ghere">this guest is here: say their name</button>
-<button data-cmd="hello">someone said hi: start getting to know them</button>
-<span class="old"><button data-cmd="hook" data-arg="flesh">flesh</button><button data-cmd="hook" data-arg="scrawl">scrawl</button>
-<button data-cmd="hook" data-arg="inverted">inverted</button><button data-cmd="hook" data-arg="mirror">mirror</button>
-<button data-cmd="hook" data-arg="void">void</button></span>
+
+<div class="top"><h1>INFINITE JEST · ENGINE</h1><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></div>
+<div class="sub" id="meta">–</div>
+<div id="state">–</div>
+<div class="sub" id="mood">&nbsp;</div>
+
+<h2>The Pi</h2>
+<div class="grid">
+ <div class="tile"><div class="k">Processor</div><div class="v" id="cpu">–</div><div class="meter"><i id="cpuM"></i></div><div class="n" id="cpuN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Heat</div><div class="v" id="temp">–</div><div class="meter"><i id="tempM"></i></div><div class="n" id="tempN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Memory</div><div class="v" id="mem">–</div><div class="meter"><i id="memM"></i></div><div class="n" id="memN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Flash card</div><div class="v" id="disk">–</div><div class="meter"><i id="diskM"></i></div><div class="n" id="diskN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Picture loop</div><div class="v" id="loop">–</div><div class="meter"><i id="loopM"></i></div><div class="n" id="loopN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Wall + TV</div><div class="v" id="scr">–</div><div class="meter"><i id="scrM"></i></div><div class="n" id="scrN">&nbsp;</div></div>
 </div>
-<pre id="raw"></pre>
+
+<h2>Budget (cores)</h2>
+<div id="budget"></div>
+<div class="legend">Your split of the 4 cores. Line = budget; red = over it. System and the rest: <span id="bsys">–</span>.</div>
+
+<h2>Where the load goes</h2>
+<div class="stack" id="stack" role="img" aria-label="share of the whole Pi per aspect"></div>
+<div class="legend">bar = the whole Pi (all 4 cores). Dark rest = free.</div>
+<div id="aspects"></div>
+
+<div class="two">
+<div>
+<h2>Cores</h2>
+<div class="cores" id="cores"></div>
+</div>
+<div>
+<h2>Last 10 minutes</h2>
+<div class="spark"><div class="k"><span>processor %</span><span id="sCpuV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sCpu"></svg></div>
+<div class="spark" style="margin-top:8px"><div class="k"><span>heat °C</span><span id="sTempV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sTemp"></svg></div>
+</div>
+</div>
+
+<h2>Services</h2>
+<table><thead><tr><th>service</th><th>aspect</th><th class="r">cpu</th><th class="r">memory</th></tr></thead><tbody id="svc"></tbody></table>
+
+<h2>Controls</h2>
+<div class="vol"><label for="vol">volume</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></div>
+<div class="row">
+<button data-cmd="blackout">blackout on/off</button>
+<button data-cmd="demo">pretend someone is here (5 min)</button>
+<button data-cmd="hello">someone said hi</button>
+</div>
+<div class="row">
+<button data-cmd="guest" data-arg="001">next: vetted guest 001</button><button data-cmd="guest" data-arg="">next: unknown visitor</button>
+</div>
+<div class="row">
+<input id="gid" placeholder="guest folder name" size="16"><button id="gset">next: this guest</button><button id="ghere">this guest is here</button>
+</div>
+
+<div class="foot">100% = all four cores busy. The page asks the Pi every 3 s and only while it is open on screen. Volume is the TV's master volume (music and voice); every power-on starts at 50%.</div>
+
 <script>
+"use strict";
+const $=id=>document.getElementById(id);
+const ASP={dream:'Dream world',ears:'Ears',eyes:'Eyes',mouth:'Mouth',subconscious:'Subconscious',personal:'Personalization',interaction:'Interaction',system:'System'};
+const SVC_ASP={'infinite-jest':'several','ij-room':'eyes + ears','ij-words':'subconscious','llama-server':'subconscious','ij-paint':'dream world','ij-watchdog':'system','ij-extras':'system'};
+const H={cpu:[],temp:[]},HN=200;
+let lastOk=0;
+const pct=(v,d=0)=>v==null?'–':v.toFixed(d)+'%';
+const gb=mb=>(mb/1024).toFixed(1);
+const dur=s=>{if(s==null)return'–';const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+'d ':'')+h+'h '+m+'m'};
+const meter=(id,f,cls)=>{const e=$(id);e.style.width=Math.max(0,Math.min(100,f))+'%';e.style.background=cls==='hot'?'var(--red)':cls==='warn'?'var(--gold)':'var(--fg)'};
+const lvl=(v,w,h)=>v>=h?'hot':v>=w?'warn':'';
+function setCls(id,c){const e=$(id);e.classList.remove('warn','hot');if(c)e.classList.add(c)}
+
+function machine(m){
+  const c=m.cpu||{};
+  $('cpu').innerHTML=c.pct==null?'–':c.pct.toFixed(0)+'<small>%</small>';
+  meter('cpuM',c.pct||0,lvl(c.pct||0,75,90));setCls('cpu',lvl(c.pct||0,75,90));
+  const mhz=(c.mhz||[]).length?Math.round(c.mhz.reduce((a,b)=>a+b,0)/c.mhz.length):null;
+  $('cpuN').textContent=`load ${(c.load||[]).map(x=>x.toFixed(1)).join(' ')||'–'} · ${m.cores_n} cores${mhz?' · '+mhz+(c.max_mhz?'/'+c.max_mhz:'')+' MHz':''}`;
+  const t=c.temp_c;
+  $('temp').innerHTML=t==null?'–':t.toFixed(1)+'<small>°C</small>';
+  meter('tempM',t==null?0:(t-30)/(85-30)*100,lvl(t||0,72,80));setCls('temp',lvl(t||0,72,80));
+  const th=c.throttle||'unknown';
+  $('tempN').innerHTML=`${c.fan_rpm!=null?'fan '+c.fan_rpm+' rpm · ':''}<span class="${th==='ok'?'':'warn'}">${th==='ok'?'full speed':th}</span>${c.throttled_since_boot?' · <span class="warn">slowed since boot</span>':''} · slows at 80°`;
+  const me=m.mem;
+  if(me){$('mem').innerHTML=gb(me.used_mb)+'<small> / '+gb(me.total_mb)+' GB</small>';const f=me.used_mb/me.total_mb*100;meter('memM',f,lvl(f,80,92));
+    $('memN').textContent=`free ${gb(me.avail_mb)} GB · cache ${gb(me.cache_mb)} GB${me.swap_total_mb?' · swap '+me.swap_used_mb+' MB':''}`}
+  const d=m.disk||{};
+  if(d.total_gb){$('disk').innerHTML=d.used_gb.toFixed(0)+'<small> / '+d.total_gb.toFixed(0)+' GB</small>';const f=d.used_gb/d.total_gb*100;meter('diskM',f,lvl(f,85,95));
+    $('diskN').textContent=d.read_kbs==null?'':`read ${d.read_kbs} kB/s · write ${d.write_kbs} kB/s`}
+  $('meta').textContent=`${m.version||''}${m.version?' · ':''}on for ${dur(m.uptime_s)}${m.net?' · wifi ↓'+m.net.rx_kbs+' ↑'+m.net.tx_kbs+' kB/s':''}`;
+
+  // where the load goes
+  const as=m.aspects||[];
+  $('stack').innerHTML=as.filter(a=>a.pct>0.05).map(a=>`<i title="${ASP[a.key]} ${a.pct.toFixed(1)}%" style="flex:0 0 ${a.pct}%;background:var(--a-${a.key})"></i>`).join('');
+  const max=Math.max(1,...as.map(a=>a.pct));
+  $('aspects').innerHTML=as.map(a=>`<div class="asp"><span class="sw" style="background:var(--a-${a.key})"></span><span class="nm">${ASP[a.key]||a.name}</span><span class="pc">${a.pct.toFixed(1)}%</span><span class="mm">${a.mem_mb>=1024?gb(a.mem_mb)+' GB':a.mem_mb+' MB'}</span>`+
+    `<span class="bar"><i style="width:${a.pct/max*100}%;background:var(--a-${a.key})"></i></span>`+
+    `<span class="pt">${a.parts.length?a.parts.filter(p=>p[1]>=0.1).map(p=>p[0]+' '+p[1].toFixed(1)).join(' · ')||'idle':'idle'}</span></div>`).join('');
+
+  // budget: Baby's split of the 4 cores (2026-12-01); bars run to 1.5 x budget
+  const A=k=>(as.find(a=>a.key===k)||{pct:0,parts:[]});
+  const part=(k,l)=>((A(k).parts.find(p=>p[0]===l)||[0,0])[1]);
+  const cores=p=>p/100*(m.cores_n||4);
+  const painter=part('dream','painter (SD-Turbo)'),osx=part('system','operating system + other');
+  const tot=as.reduce((s,a)=>s+a.pct,0);
+  const B=[
+    ['show engine','dream world (wall network, drawing, footage), mouth, personalization',1,cores(A('dream').pct-painter+A('mouth').pct+A('personal').pct)],
+    ['listening','ears: microphone, speech to text',0.5,cores(A('ears').pct)],
+    ['painter','new pictures (SD-Turbo)',1,cores(painter)],
+    ['seeing','eyes: camera, face cover',0.5,cores(A('eyes').pct)],
+    ['interaction + mediation','audience interaction, the language model between dream world and content',1,cores(A('interaction').pct+A('subconscious').pct)]];
+  $('bsys').textContent=cores(A('system').pct).toFixed(2)+' cores now, '+(c.pct==null?'–':cores(100-c.pct).toFixed(2))+' idle';
+  $('budget').innerHTML=B.map(([n,d,b,u])=>{const over=u!=null&&u>b*1.02,sc=1.5*b;
+    return `<div class="bud"><span>${n}</span><span class="u ${over?'hot':''}">${u==null?'–':u.toFixed(2)} / ${b}</span>`+
+    `<span class="t"><i style="width:${u==null?0:Math.min(100,u/sc*100)}%;background:${over?'var(--red)':'var(--fg)'}"></i><b style="left:${100/1.5}%"></b></span><span class="d">${d}</span></div>`}).join('');
+
+  // cores
+  $('cores').innerHTML=(c.cores||[]).map((v,i)=>`<div class="core"><div class="k">core ${i}</div><div class="col"><i style="height:${v}%;background:${v>=90?'var(--red)':v>=75?'var(--gold)':'var(--fg)'}"></i></div><div class="v">${v.toFixed(0)}%</div><div class="k">${(c.mhz||[])[i]||'–'} MHz</div></div>`).join('');
+
+  // history (kept in this page only)
+  if(c.pct!=null){H.cpu.push(c.pct);if(H.cpu.length>HN)H.cpu.shift()}
+  if(t!=null){H.temp.push(t);if(H.temp.length>HN)H.temp.shift()}
+  spark('sCpu',H.cpu,0,100,[75]);spark('sTemp',H.temp,40,85,[80]);
+  $('sCpuV').textContent=H.cpu.length?`now ${H.cpu.at(-1).toFixed(0)} · max ${Math.max(...H.cpu).toFixed(0)}`:'';
+  $('sTempV').textContent=H.temp.length?`now ${H.temp.at(-1).toFixed(1)} · max ${Math.max(...H.temp).toFixed(1)}`:'';
+
+  // services
+  $('svc').innerHTML=(m.services||[]).map(s=>`<tr><td><span class="dot" style="background:${s.running?'var(--ok)':'var(--red)'}"></span>${s.unit}<div style="color:var(--dim);font-size:11px;margin-left:14px">${s.label}</div></td><td>${SVC_ASP[s.unit]||''}</td><td class="r">${pct(s.pct,1)}</td><td class="r">${s.mem_mb>=1024?gb(s.mem_mb)+' GB':s.mem_mb+' MB'}</td></tr>`).join('');
+}
+
+function spark(id,a,lo,hi,marks){
+  const W=200,Hh=64,y=v=>Hh-2-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*(Hh-4);
+  let s=marks.map(v=>`<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#3a2a12" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="3 3"/>`).join('');
+  if(a.length>1){const dx=W/(HN-1),x0=W-(a.length-1)*dx;
+    s+=`<polyline fill="none" stroke="#e6e6e6" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${a.map((v,i)=>(x0+i*dx).toFixed(1)+','+y(v).toFixed(1)).join(' ')}"/>`}
+  $(id).innerHTML=s;
+}
+
+function status(s){
+  const d=s.duet||{};
+  const p=d.profile||'';
+  const m=p.match(/([\d.]+) loops\/s; per loop: logic (\d+) ms, tv (\d+) ms, wall (\d+) ms; ears busy (\d+)%, thinking (\d+)%; hello checks (\d+); wall net (\d+) ms/);
+  if(m){$('loop').innerHTML=(+m[1]).toFixed(1)+'<small> /s</small>';meter('loopM',+m[1]/30*100,+m[1]<8?'hot':+m[1]<14?'warn':'');
+    $('loopN').textContent=`logic ${m[2]} · tv ${m[3]} · wall ${m[4]} ms · ears ${m[5]}% · thinking ${m[6]}%`}
+  else{$('loop').innerHTML=s.fps!=null?s.fps.toFixed(1)+'<small> fps</small>':'–';$('loopN').textContent='per-loop split arrives once a minute'}
+  const wf=d.wall_ms,ff=d.face_ms;
+  $('scr').innerHTML=(wf!=null?Math.round(wf):'–')+'<small> ms wall net</small>';
+  meter('scrM',wf?Math.min(100,wf/125*100):0,wf>125?'warn':'');
+  $('scrN').textContent=`${ff!=null?'face net '+Math.round(ff)+' ms · ':''}footage ${d.clips_ready??'–'} clips · pictures ${d.pictures??'–'}`;
+  if(!d.tv)$('state').textContent=(s.phase||'–').toUpperCase();
+  $('mood').textContent=d.mood?`mood ${d.mood} · ${d.guest?'guest file':'unknown visitor'}${d.next_guest?' · next: '+d.next_guest:''} · said ${d.said??0} lines`:' ';
+}
+
+// live state + controls over the show's websocket (unchanged protocol)
 let ws;
 function connect(){
   ws=new WebSocket(`ws://${location.host}/ws`);
-  ws.onopen=()=>{conn.textContent='connected';ws.send(JSON.stringify({type:'hello',ts:Date.now()/1000,data:{role:'control',name:'control page'}}))};
-  ws.onclose=()=>{conn.textContent='disconnected, retrying…';setTimeout(connect,1500)};
-  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type!=='state')return;const s=m.data;
-    const d=s.duet;                                   // the duet has no phases: it is always dreaming
-    document.querySelectorAll('.old,#old').forEach(x=>x.style.display=d?'none':'');
-    phase.textContent=d?(d.tv==='flow'?(d.attention>0.15?'DREAMING · SOMEONE IS NEAR':'DREAMING'):'DREAMING · IN CONVERSATION'):s.phase.toUpperCase()+'  '+s.phase_t.toFixed(0)+'s';scene.textContent=s.scene;tempo.textContent=s.tempo;hook.textContent=s.hook||'–';
-    document.querySelector('#bar i').style.width=(s.intensity*100)+'%';
-    pal.innerHTML=(s.palette.colors||[]).map(c=>`<span class="sw" style="background:${c}"></span>`).join('')+' '+s.palette.name;
-    raw.textContent=JSON.stringify({ocean:s.ocean,confidence:s.confidence,source:s.profile_source,words:s.words,sensor:s.sensor,blackout:s.blackout},null,1)};
+  ws.onopen=()=>{ws.send(JSON.stringify({type:'hello',ts:Date.now()/1000,data:{role:'control',name:'control page'}}))};
+  ws.onclose=()=>setTimeout(connect,2000);
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type!=='state')return;const s=m.data,d=s.duet;
+    $('state').textContent=s.blackout?'BLACKOUT':d?(d.tv==='flow'?(d.attention>0.15?'DREAMING · SOMEONE IS NEAR':'DREAMING'):'DREAMING · IN CONVERSATION'):(s.phase||'').toUpperCase()};
 }
-document.querySelectorAll('button').forEach(b=>b.onclick=()=>ws&&ws.send(JSON.stringify({type:'control',ts:Date.now()/1000,data:{cmd:b.dataset.cmd,arg:b.dataset.arg||null}})));
-document.getElementById('ghere').onclick=()=>ws&&ws.send(JSON.stringify({type:'control',ts:Date.now()/1000,data:{cmd:'recognised',arg:document.getElementById('gid').value.trim()||null}}));
-document.getElementById('gset').onclick=()=>ws&&ws.send(JSON.stringify({type:'control',ts:Date.now()/1000,data:{cmd:'guest',arg:document.getElementById('gid').value.trim()||null}}));
-connect();
+const send=(cmd,arg)=>ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'control',ts:Date.now()/1000,data:{cmd,arg:arg??null}}));
+document.querySelectorAll('button[data-cmd]').forEach(b=>b.onclick=()=>send(b.dataset.cmd,b.dataset.arg||null));
+$('ghere').onclick=()=>send('recognised',$('gid').value.trim()||null);
+$('gset').onclick=()=>send('guest',$('gid').value.trim()||null);
+
+// polling, only while the page is on screen
+const get=u=>fetch(u,{cache:'no-store'}).then(r=>{if(!r.ok)throw r;return r.json()});
+let n=0;
+function tick(){
+  if(document.hidden)return;
+  get('/machine').then(m=>{machine(m);lastOk=Date.now()}).catch(()=>{});
+  if(n%3===0)get('/status').then(status).catch(()=>{});
+  if(n%5===0)volPoll();
+  n++;
+  const live=Date.now()-lastOk<8000;
+  $('conn').className=live?'live':'';$('connt').textContent=live?'live':'no answer';
+}
+
+// volume: the existing helper on port 8770 (ij-extras)
+const X=`http://${location.hostname}:8770`;let drag=0,vt=0;
+function volPoll(){if(drag)return;get(X+'/api').then(d=>{if(!drag&&d.volume!=null){$('vol').value=d.volume;$('volV').textContent=d.volume+'%'}}).catch(()=>{$('volV').textContent='?'})}
+const volSend=()=>fetch(X+'/api/volume?v='+$('vol').value,{method:'POST'}).catch(()=>{});
+$('vol').oninput=()=>{drag=1;$('volV').textContent=$('vol').value+'%';clearTimeout(vt);vt=setTimeout(volSend,120)};
+$('vol').onchange=()=>{clearTimeout(vt);volSend();setTimeout(()=>{drag=0},1500)};
+
+connect();tick();setInterval(tick,3000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
 </script></body></html>

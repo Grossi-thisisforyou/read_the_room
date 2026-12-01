@@ -23,12 +23,17 @@ from aiohttp import WSMsgType, web
 
 from . import plugins, protocol as P
 from .engine import Engine
+from .machine import Machine
 from .plugins import REPO_ROOT
 
 log = logging.getLogger("showengine.hub")
 
 PHONE_DIR = REPO_ROOT / "infinite_jest" / "phone"
 CONTROL_PAGE = Path(__file__).with_name("control.html")
+try:
+    VERSION = (Path(__file__).resolve().parents[2] / "VERSION.txt").read_text().split()[0]
+except (OSError, IndexError):
+    VERSION = ""
 MAX_JPEG_BUFFER = 1024 * 1024
 # roles that can change what the wall shows or end a visit; only granted to these peers
 PRIVILEGED_ROLES = {"control", "oracle", "profiler"}
@@ -62,6 +67,7 @@ class Hub:
         self._last_seq: int | None = None
         self.privileged = _networks(cfg["network"].get("privileged_from", ["127.0.0.1", "::1", "192.168.1.0/24"]))
         engine.emit = self.emit
+        self.machine = Machine()           # the backstage page's numbers (GET /machine), measured only when asked
 
     def _grant(self, role: str, peer: str | None) -> str:
         """The role a hello asked for, if this peer may have it; else plain 'phone'."""
@@ -130,6 +136,7 @@ class Hub:
         app.router.add_post("/api/sensor", self.post_sensor)
         app.router.add_post("/api/frame", self.post_frame)
         app.router.add_get("/status", self.get_status)
+        app.router.add_get("/machine", self.get_machine)
         app.router.add_get("/", self.get_control)
         if PHONE_DIR.is_dir():
             app.router.add_static("/phone/", PHONE_DIR, show_index=False)
@@ -203,6 +210,14 @@ class Hub:
                    "uptime_s": round(time.monotonic() - self.started),
                    "udp": dict(self.udp_seq), "dropped": self.dropped, "cpu_temp_c": cpu_temp()})
         return web.json_response(st)
+
+    async def get_machine(self, request: web.Request) -> web.Response:
+        try:
+            m = self.machine.sample()
+        except Exception:
+            log.exception("machine sample failed")
+            return web.json_response({"error": "no sample"}, status=500)
+        return web.json_response({**m, "version": VERSION}, headers={"Cache-Control": "no-store"})
 
     async def get_control(self, request: web.Request) -> web.Response:
         if CONTROL_PAGE.exists():

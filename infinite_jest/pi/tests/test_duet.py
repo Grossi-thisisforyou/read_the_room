@@ -696,8 +696,8 @@ def test_duet_covers_faces_by_default():
     eng, clock, duet, audio = duet_engine()
     assert duet.face_cover is not None and duet.glitch.cover is duet.face_cover and duet.material.cover is not None
     mix = duet.status()["mix"]
-    assert mix["family"] == 0.32 and mix["paint"] <= 0.05 and mix["dream"] == 0.0
-    assert duet_engine(family_share=0.5, dream_share=0.2)[2].collage.WEIGHTS["dream"] == 0.2
+    assert mix["photo"] == 0.0 and mix["paint"] == 0.0 and mix["dream"] > mix["family"]   # look "rooms" (2026-11-30)
+    assert duet_engine(look="collage", family_share=0.5, dream_share=0.2)[2].collage.WEIGHTS["dream"] == 0.2
 
 
 def test_faint_sounds_are_not_turned_into_words():
@@ -856,3 +856,16 @@ def test_without_a_made_answer_a_hello_gets_attention_not_a_stock_sentence():
     duet.on_answer("i am anna")
     run(eng, clock, 6, HERE_DATA)
     assert audio.said == ["anna. what brings you here?"]
+
+
+def test_rooms_look_wish_and_afterglow(tmp_path):
+    import numpy as np
+    from showengine import rooms_layer
+    eng, clock, duet, audio = duet_engine()
+    assert duet.look_mode == "rooms" and duet.material.paint_share == 0.0 and duet.collage.max_pieces <= 3
+    w = rooms_layer.Wish(str(tmp_path / "wish.json"))
+    w.hear(["the sea", "my mother"])
+    if rooms_layer.ROOMS is not None:
+        assert w.tags["rooms"] and "sea" not in open(tmp_path / "wish.json").read()   # tags only, never words
+    out = rooms_layer.afterglow(np.random.default_rng(1).uniform(0, 255, (96, 96, 3)).astype(np.float32), 0.5)
+    assert out.shape == (96, 96, 3) and out.max() <= 255

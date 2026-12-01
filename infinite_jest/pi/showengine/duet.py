@@ -403,6 +403,20 @@ class Duet:
         self.material.footage_share = float(d.get("footage_ghost", 0.75))    # the footage carries it; hardly any paintings
         self.glitch = Glitch(list(d.get("glitch_dirs", foot)), rate=float(self.mood["glitch"]))
         self.material.paint_share = float(d.get("paint_ghost", 1.0))       # few paintings on the wall
+        # the look since 2026-11-30 (Baby): no figurative pictures, few collage pieces, big dreamt rooms
+        # slowly surfacing in the colour morphing, glitches, a face that is not too literal.
+        # look = "collage" in engine.toml [duet] brings back the 2026-11-25 mix.
+        self.look_mode = str(d.get("look", "rooms"))
+        from . import rooms_layer
+        self._rooms_layer = rooms_layer
+        self.wish = rooms_layer.Wish(str(d.get("wish_file", rooms_layer.WISH_FILE)))
+        self.material.rooms = rooms_layer.RoomLibrary(os.path.join(IJ, "visuals", "bank", "room"))
+        self.material.wish = self.wish
+        if self.look_mode == "rooms":
+            self.material.paint_share = 0.0                                  # no figure paintings on the wall
+            self.material.room_share = float(d.get("room_ghost", 0.75))     # most slow ghosts are rooms
+            self.material.footage_share = float(d.get("footage_ghost_rooms", 0.25))
+            self.material.every_s = float(d.get("room_every_s", 45.0))
         self.face_cover = self._cam_cover = None
         self._cam_seen: tuple = (None, None)
         self.tv_dreams = bool(d.get("tv_dreams_too", True))      # the TV has a dream of its own, never the wall's
@@ -429,6 +443,14 @@ class Duet:
         # what the TV pieces are made of (Baby, 2026-11-25: more generated, the colour abstraction, not paintings)
         # the look Baby settled on live on 2026-11-25; each share can be set in engine.toml [duet]
         self.collage.WEIGHTS = {k: max(0.0, float(d.get(k + "_share", v))) for k, v in Collage.WEIGHTS.items()}
+        if self.look_mode == "rooms":            # few pieces, none figurative: colour, a little footage
+            rw = {"dream": 0.55, "family": 0.15, "photo": 0.0, "paint": 0.0, "camera": 0.05}
+            self.collage.WEIGHTS = {k: max(0.0, float(d.get("rooms_" + k + "_share", v))) for k, v in rw.items()}
+            self.collage.max_pieces = int(d.get("collage_max_pieces", 3))
+        self.camera_in_show = bool(d.get("camera_in_show", False))    # Baby, 2026-11-30: the camera's picture is never shown
+        if not self.camera_in_show:
+            self.collage.WEIGHTS["camera"] = 0.0
+            self.collage.camera = None
         # how a conversation starts (Baby, 2026-11-25): someone says hi, or someone is seen and named.
         # Without ears it falls back to starting by itself after a while of presence.
         self.hello_cue = bool(d.get("hello_cue", True))
@@ -616,7 +638,11 @@ class Duet:
             bend = nudge.get("mood_bend") or {}
             self._bend["tone"] = min(0.6, max(-0.6, self._bend["tone"] + float(bend.get("tone", 0.0))))
             self._bend["pace"] = min(0.4, max(-0.4, self._bend["pace"] + float(bend.get("pace", 0.0))))
-            self.motifs = (self.motifs + [w for w in nudge.get("paint", []) if w not in self.motifs])[-12:]
+            new = [w for w in nudge.get("paint", []) if w not in self.motifs]
+            self.motifs = (self.motifs + new)[-12:]
+            if new or bend:                  # their image words and the bend choose rooms and colours (tags only)
+                self.wish.hear(new, self.mood.get("name"))
+                self.wish.tone(float(bend.get("tone", 0.0)))
             self._drift()
             first = next((i for i in t.intents if i["id"] == "name_meaning"), None)
             if was["id"] == "hello" and first is not None and "name_meaning" not in t.used and not t.known.get("name"):
@@ -1311,9 +1337,17 @@ class Duet:
                     g = f.mean(axis=2, keepdims=True)
                     f = (g * 0.5 + f * 0.5) * np.array([1.05, 0.96, 0.86], np.float32)
                 ms = pygame.surfarray.make_surface(np.clip(f, 0, 255).astype(np.uint8).swapaxes(0, 1))
-                ms = pygame.transform.smoothscale(ms, (sw, sh))
-                ms.set_alpha(int(255 * a * (0.85 if kind == "footage" else 0.7)))
-                big.blit(ms, (0, 0))
+                if kind == "room":                            # big and slow: it drifts in, a little closer
+                    mt = self.material
+                    z = 1.0 + 0.12 * min(1.0, (time.monotonic() - mt.t0) / max(1.0, mt.dur))
+                    rw, rh = int(sw * z), int(sh * z)
+                    ms = pygame.transform.smoothscale(ms, (rw, rh))
+                    ms.set_alpha(int(255 * a * 0.82))
+                    big.blit(ms, (-(rw - sw) // 2, -(rh - sh) // 2))
+                else:
+                    ms = pygame.transform.smoothscale(ms, (sw, sh))
+                    ms.set_alpha(int(255 * a * (0.85 if kind == "footage" else 0.7)))
+                    big.blit(ms, (0, 0))
         big.set_alpha(int(255 * (0.35 + 0.4 * self.wake)))     # trails: the old dream lingers
         self._fb.blit(big, (-ox, -oy))
         surf.blit(self._fb, (0, 0))
@@ -1399,13 +1433,15 @@ class Duet:
         self.collage.draw(surf, now, lvl, front=False)
         if self.tv == "face" or self.progress > 0.01:
             live = self.face_dreamer is None
-            img = self._camera_face() if live else self.face_dreamer.frame(now)
+            img = (self._camera_face() if self.camera_in_show else None) if live else self.face_dreamer.frame(now)
             if img is not None:
                 p = self.progress
                 f = img.astype(np.float32)
                 grey = f.mean(axis=2, keepdims=True)
                 sat = 0.0 if live else min(1.0, p ** 1.4)      # grey first, colour comes last
                 f = grey + (f - grey) * sat
+                if self.look_mode == "rooms" and not live:     # not too literal: glow, hollows, a halo
+                    f = self._rooms_layer.afterglow(f, p)
                 f = f * (0.3 + 0.7 * min(1.0, p * 2.5 + 0.25 * self.burst))   # hardly there at first
                 fade = min(1.0, (now - self.tv_t) / 4.0) if self.tv == "face" and p < 0.05 else 1.0
                 if self.tv != "face":
@@ -1748,6 +1784,9 @@ class Material:
         self.footage_share = 0.4     # how often the slow ghost is footage rather than a painting
         self.cover = None            # black blocks over faces in the footage
         self.paint_share = 1.0       # how many of the paintings are let through to the wall
+        self.rooms = None            # rooms_layer.RoomLibrary: the dreamt rooms
+        self.wish = None             # rooms_layer.Wish: what visitors shared, as tags
+        self.room_share = 0.0        # how often the slow ghost is a room
         self.quiet = False           # nobody is there
 
     def alpha(self) -> float:
@@ -1756,7 +1795,8 @@ class Material:
         t = time.monotonic() - self.t0
         if t < 0 or t > self.dur:
             return 0.0
-        return min(1.0, t / 3.0, (self.dur - t) / 3.0)
+        fade = 16.0 if self.kind == "room" else 3.0      # rooms rise and sink slowly
+        return min(1.0, t / fade, (self.dur - t) / fade)
 
     def update(self, wake: float) -> None:
         now = time.monotonic()
@@ -1765,7 +1805,7 @@ class Material:
                 self.kind, self.img = None, None
             self.next_t = now + self.every_s * self.rng.uniform(0.6, 1.3) * (1.4 - 0.6 * wake)
         if self.kind is None and now >= self.next_t and not self._busy:
-            if self.quiet and self.rng.random() < 0.85:      # nobody there: mostly it lets the colours be
+            if self.quiet and self.rng.random() < (0.4 if self.room_share > 0 else 0.85):   # alone: mostly the colours
                 self.next_t = now + self.every_s
                 return
             self.next_t = now + 10.0
@@ -1803,7 +1843,12 @@ class Material:
 
     def _pick(self, now: float) -> None:
         try:
-            p = self._newest_painting()
+            if self.rooms is not None and self.room_share > 0 and self.rng.random() < self.room_share:
+                r = self.rooms.pick(self.wish)
+                if r:
+                    self._show_room(r)
+                    return
+            p = self._newest_painting() if self.paint_share > 0 else None
             vids = self._list_videos()
             if p and (not vids or self.rng.random() >= self.footage_share):
                 self._seen_paint.add(p)
@@ -1815,6 +1860,14 @@ class Material:
             log.info("duet: material skipped", exc_info=True)
         finally:
             self._busy = False
+
+    def _show_room(self, path: str) -> None:
+        """A room surfaces slowly out of the colours, stays a long while, sinks back (it grows)."""
+        import pygame
+        s = pygame.image.load(path)
+        a = pygame.surfarray.array3d(s).swapaxes(0, 1)
+        with self._lock:
+            self.kind, self.img, self.t0, self.dur = "room", a, time.monotonic(), self.rng.uniform(40.0, 70.0)
 
     def _show_painting(self, path: str, now: float) -> None:
         import pygame
