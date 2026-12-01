@@ -46,7 +46,9 @@ class Depth(unittest.TestCase):
         while t.depth < 4:
             t.hear(t.next(), OPEN)
         i = t.next()
-        self.assertEqual(i["depth"], 4)
+        while i["depth"] < 4:                             # it wanders, so the heavy one may not come at once
+            t.hear(i, OPEN)
+            i = t.next()
         t.hear(i, "I'd rather not talk about that.")
         for _ in range(30):
             j = t.next()
@@ -86,6 +88,87 @@ class Feeding(unittest.TestCase):
         msgs = t.prompt(i)
         self.assertIn("Mara", msgs[1]["content"])
         self.assertIn("Never mention", msgs[0]["content"])
+
+
+GUEST = {"name": "Mara Lind", "name_spoken": "Mara", "thin": False, "hook": "flesh",
+         "facts": [{"year": 2026, "text": "Mara Lind was born in Bergen and trained as a dancer.", "source": "x"}],
+         "quotes": [{"text": "I keep coming back to the cold sea and the empty harbour at night.", "year": 2026, "source": "x"}]}
+
+
+class GuestFile(unittest.TestCase):
+    def test_the_file_leans_the_show_before_a_word_is_said(self):
+        t = Talk(seed=1)
+        first = t.meet(GUEST)
+        self.assertEqual(t.known, {"name": "Mara"})
+        self.assertIn("sea", first["paint"])
+        self.assertLess(first["mood_bend"]["tone"], 0)
+        self.assertEqual(first["room"], "flesh")
+
+    def test_it_asks_behind_what_it_holds_and_never_names_a_source(self):
+        t = Talk(seed=1)
+        t.meet(GUEST)
+        while t.depth < 1:
+            t.hear(t.next(), OPEN)
+        got = {}
+        for _ in range(6):
+            i = t.next()
+            got[i["id"]] = i
+            t.hear(i, SHORT)
+        j = got["journey_began"]
+        self.assertIn("Bergen", j["learn"])
+        self.assertIn("Do not ask for that fact", j["learn"])
+        self.assertNotIn("Where did your journey begin?", j["seeds"])
+        for word in ("file", "search", "internet", "online", "research", "source"):
+            self.assertNotIn(word, t.prompt(j)[1]["content"].lower())
+        self.assertEqual(t.intents[[x["id"] for x in t.intents].index("journey_began")]["learn"],
+                         "the place and moment they count as their beginning")   # the list itself is untouched
+        t.hear(j, OPEN)                                   # the answer still counts like any other
+
+    def test_a_thin_file_is_a_stranger_and_reset_forgets_the_file(self):
+        t = Talk(seed=1)
+        self.assertEqual(t.meet(dict(GUEST, thin=True)), {})
+        self.assertEqual((t.known, t.about), ({}, {}))
+        t.meet(GUEST)
+        t.reset()
+        self.assertEqual((t.known, t.about), ({}, {}))
+
+
+class Pictures(unittest.TestCase):
+    def test_not_that_one_is_not_material_but_the_word_inside_a_story_is(self):
+        self.assertEqual(feed({"feeds": ["image", "words", "mood"], "depth": 2}, digest("Pass.")), {})
+        self.assertFalse(digest("We used to pass the old mill next to a private garden every morning.")["declined"])
+
+    def test_never_three_heavy_questions_in_a_row(self):
+        t = Talk(seed=9)
+        depths = []
+        for _ in range(21):
+            i = t.next()
+            if not i:
+                break
+            depths.append(i["depth"])
+            t.hear(i, OPEN)
+        self.assertNotIn("444", "".join(map(str, depths[:-5])))   # until only heavy ones are left
+
+    def test_things_and_places_come_first(self):
+        m = digest("I guess it began when we moved, I remember the kitchen and my father in the garden.")["motifs"]
+        self.assertEqual(m[:3], ["kitchen", "father", "garden"])
+        self.assertNotIn("guess", m)
+
+
+class MadeUpVisitors(unittest.TestCase):
+    def test_each_kind_of_person_gets_a_different_visit(self):
+        from infinite_jest.personal.sim import play
+        opened, t = play("open")
+        self.assertEqual(max(s[0] for s in opened), 4)
+        brief, _ = play("brief")
+        self.assertEqual(max(s[0] for s in brief), 0)
+        self.assertLessEqual(len(brief), 3)               # three small things, then the room lets the show speak
+        guarded, g = play("guarded")
+        self.assertIn(2, g.closed)
+        self.assertNotIn(4, [s[0] for s in guarded])
+        deutsch, _ = play("deutsch")
+        self.assertEqual(max(s[0] for s in deutsch), 4)
+        self.assertTrue(any("meer" in n.get("paint", []) for _d, _i, _a, n in deutsch))
 
 
 if __name__ == "__main__":

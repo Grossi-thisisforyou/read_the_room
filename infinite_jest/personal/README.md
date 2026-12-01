@@ -17,11 +17,27 @@ Short answers keep the room at the surface, and the room never remarks on that. 
 questions need an open answer right before them. If someone pulls back ("I'd rather not"),
 that depth is closed for the rest of the visit.
 
+Never three of the heaviest questions in a row, and it wanders between depths instead of climbing
+a ladder. Pulling back also closes the heaviest questions for that visit.
+
+## A guest with a file
+
+`Talk.meet(guest)` takes a guest file from the vetter. The conversation is the same one, with two
+differences. Where the file already holds the bare answer (where they were born, where they
+trained, what they work on), the room does not ask for it: it asks what is behind it, and never
+says how it knows. And the room leans toward their own public words (pictures, mood, first room)
+before they have said anything. A thin file changes nothing: that person is met as a stranger.
+
+## Made-up visitors
+
+`python3 -m infinite_jest.personal.sim` plays four invented people (open, brief, guarded, German)
+through the conversation and prints what each is asked and what their answers hand to the show.
+
 ## What an answer does to the show
 
 | From the answer | Becomes |
 |---|---|
-| Their own image words (a house, the sea, a name) | Subjects for the next paintings, in the room's own style |
+| Their own image words, things and places first (the sea, a kitchen, a name) | Subjects for the next paintings, in the room's own style |
 | The same words | Words that may surface on the wall later, changed, never quoted straight back |
 | Warm or dark, fast or slow | A small bend of the mood, the music and the tide. Deeper answers bend more |
 | How open the answer was | Whether the next question goes deeper |

@@ -20,8 +20,10 @@ MAX_DEPTH = 4
 FEEL = re.compile(r"\b(feel\w*|felt|love\w*|miss\w*|afraid|scared|fear\w*|hope\w*|lonely|alone|happy|sad|cry\w*|cried|"
                   r"tears?|grief|lost|lose|losing|died|dead|death|home|mother|father|dream\w*|wish\w*|remember\w*|"
                   r"fühl\w*|lieb\w*|vermiss\w*|angst|hoff\w*|wein\w*|traum\w*|heimat)\b", re.I)
-DECLINE = re.compile(r"\b(rather not|don'?t want to|no comment|skip|pass|next|none of your|not telling|private|"
-                     r"lieber nicht|keine ahnung|weiß nicht|i don'?t know|dunno)\b", re.I)
+DECLINE = re.compile(r"\b(rather not|don'?t want to|no comment|none of your|not telling|not going to say|"
+                     r"lieber nicht|möchte ich nicht|will ich nicht)\b", re.I)
+# said on their own these mean "not that one"; inside a longer answer they are just words
+DECLINE_SHORT = re.compile(r"\b(skip|pass|next|private|dunno|i don'?t know|no idea|keine ahnung|weiß nicht|weiter)\b", re.I)
 ASKS_BACK = re.compile(r"\b(and you|what about you|do you|are you|und du|und sie)\b.*\?|\?\s*$", re.I)
 
 WARM = re.compile(r"\b(love\w*|joy\w*|light|sun\w*|warm\w*|laugh\w*|bliss\w*|happy|home|dance\w*|sea|summer|garden|"
@@ -34,7 +36,19 @@ STOP = set("the a an and or but if so of to in on at for with from by is are was
            "this that these those there here not no yes very just really like about what when where who how why then "
            "than as have has had do does did will would could should can think thing things something maybe well also "
            "they them their we our he she his her one some any all much many more most when ever never always still "
-           "ich du und der die das ein eine nicht ist war mit von zu im in auf für es".split())
+           "ich du und der die das ein eine nicht ist war mit von zu im in auf für es "
+           "feel feels felt feeling born grew grow went come came going gone got get gets made make makes know knew "
+           "said say says tell told want wanted need needed time times day days year years lot kind sort back into "
+           "over after before because around every everything anything nothing people person place way little big "
+           "good bad new old first last long too only even again each other another same such own while since until "
+           "above below near under behind through across along inside outside dort hier oben unten fine okay yeah nope sure pass skip rather talk once now today these lately probably actually guess mean means meant call called name named use used "
+           "see saw look looked keep kept take took give gave let put being doing having don didn doesn isn wasn "
+           "aren can't cannot won't i'm i've it's that's there's which whom whose them than were been both between "
+           "mein meine dein deine sein ihre wir sie aber oder wenn dann noch schon sehr auch nur wie was wo wer "
+           "habe hat hatte bin bist sind waren wird werden kann immer wieder heute jeden einen einem einer den dem des".split())
+# a word right after one of these is most likely a thing or a place: those make the best pictures
+BEFORE_A_THING = set("the a an my our his her their your this that in on by at near under behind of from with into "
+                     "der die das den dem ein eine einen meinem meiner mein meine im am vom zum zur bei".split())
 
 
 def digest(answer):
@@ -43,16 +57,33 @@ def digest(answer):
     and how open the answer was (0..3)."""
     text = " ".join((answer or "").split())
     words = re.findall(r"[^\W\d_]{3,}", text.lower())
+    # after "the", "my", "in" ... comes a thing: "the cold sea" gives sea first, then cold
+    heads, mods, rest, run = [], [], [], None
+    for tok in re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?|[.,;:!?]", text.lower()):
+        plain = len(tok) >= 3 and tok not in STOP and "'" not in tok and tok.isalpha()
+        if run is not None and plain:
+            run.append(tok)
+            continue
+        if run:
+            heads.append(run[-1])
+            mods.extend(reversed(run[:-1]))
+        run = [] if tok in BEFORE_A_THING or tok.endswith("'s") else None
+        if plain:
+            rest.append(tok)
+    if run:
+        heads.append(run[-1])
+        mods.extend(reversed(run[:-1]))
     motifs = []
-    for w in words:
-        if w not in STOP and w not in motifs:
+    for w in heads + mods + rest:                       # things and places first, then whatever else is theirs
+        if w not in motifs:
             motifs.append(w)
+    declined = bool(DECLINE.search(text) or (len(text.split()) <= 4 and DECLINE_SHORT.search(text)))
     warm, dark = len(WARM.findall(text)), len(DARK.findall(text))
     fast, slow = len(FAST.findall(text)), len(SLOW.findall(text))
     tone = 0.0 if warm == dark else (warm - dark) / float(warm + dark)
     pace = 0.5 if fast == slow else 0.5 + 0.5 * (fast - slow) / float(fast + slow)
     opened = 0
-    if DECLINE.search(text) or len(words) <= 2:
+    if declined or len(words) <= 2:
         opened = 0
     else:
         opened += 1 if len(text.split()) >= 12 else 0
@@ -60,13 +91,41 @@ def digest(answer):
         opened += 1 if ASKS_BACK.search(text) else 0
     names = [m for m in re.findall(r"(?<![.!?]\s)(?<!^)\b[A-ZÄÖÜ][\wÀ-ſ]{2,}", text)]
     return {"motifs": motifs[:8], "names": names[:4], "tone": round(tone, 2), "pace": round(pace, 2),
-            "opened": opened, "declined": bool(DECLINE.search(text)), "words": len(text.split())}
+            "opened": opened, "declined": declined, "words": len(text.split())}
+
+
+# A guest file may already hold the bare answer to something the room would ask. Then the room does
+# not ask for the fact; it asks what is behind it. (intent id -> what such a fact sounds like)
+ALREADY = {
+    "journey_began": r"\b(born|grew up|raised|native of|childhood in|geboren|aufgewachsen)\b",
+    "who_taught": r"\b(studied|trained|graduated|student of|taught by|apprentice\w*|academy|conservatory|"
+                  r"studierte|ausbildung|hochschule|schauspielschule)\b",
+    "changed": r"\b(moved to|relocated|has lived in|lives in|based in|since 20\d\d|zog nach|lebt in)\b",
+    "every_day": r"\b(works? (as|on|at|with)|is working|currently|these days|arbeitet)\b",
+    "fav_artwork": r"\b(favou?rite|admire\w*|inspired by|lieblings\w*)\b.*\b(paint\w*|artist|sculpt\w*|picture|film|maler\w*|bild)\b",
+    "fav_book": r"\b(favou?rite|loves?|inspired by|lieblings\w*)\b.*\b(book|novel|poem|writer|author|buch|roman|gedicht)\b",
+    "fav_music": r"\b(favou?rite|loves?|listens? to|lieblings\w*)\b.*\b(music|song|album|band|composer|techno|musik|lied)\b",
+}
+ALREADY = {k: re.compile(v, re.I) for k, v in ALREADY.items()}
+
+
+def _texts(guest, *keys):
+    out = []
+    for key in keys:
+        for it in guest.get(key) or []:
+            t = (it.get("text") if isinstance(it, dict) else str(it)) or ""
+            t = " ".join(t.split())
+            if t:
+                out.append(t)
+    return out
 
 
 def feed(intent, d):
     """Turn a digested answer into nudges for the show. Small pushes, never a cut:
     the show keeps dreaming and bends toward the person."""
     out = {}
+    if d["declined"]:
+        return out                                     # "not that one" is not material
     feeds = intent.get("feeds", [])
     if "image" in feeds and d["motifs"]:
         out["paint"] = d["motifs"][:4]                 # subjects for the next paintings, in the room's own style
@@ -85,13 +144,41 @@ class Talk:
         with open(path or os.path.join(_HERE, "questions.json"), encoding="utf-8") as f:
             self.intents = json.load(f)["intents"]
         self.rng = random.Random(seed)
-        self.known = known or {}        # from a guest file: e.g. {"name": "..."}; never mentioned as a source
         self.reset()
+        self.known = known or {}        # from a guest file: e.g. {"name": "..."}; never mentioned as a source
 
     def reset(self):
-        """Call when the visitor leaves. Their words are gone after this."""
+        """Call when the visitor leaves. Their words, and anything from their file, are gone after this."""
         self.used, self.heard, self.open, self.depth, self.closed = set(), [], 0, 0, set()
-        self.at_depth = 0
+        self.at_depth, self.deep_run = 0, 0
+        self.known, self.about = {}, {}
+
+    def meet(self, guest):
+        """A booked guest with a file walks in. The same conversation, but the room does not ask for
+        what it already holds: for those things it asks what is behind them. Returns a first nudge
+        for the show, made from their own public words, so the room leans toward them before they
+        have said anything. A thin or missing file changes nothing: the person is met as a stranger.
+        Nothing here is ever said as a source; the room never explains how it knows."""
+        self.about = {}
+        if not guest or guest.get("thin"):
+            return {}
+        first = str(guest.get("name_spoken") or str(guest.get("name") or "").split(" ")[0]).strip()
+        if first:
+            self.known = {"name": first}
+        facts, own = _texts(guest, "facts"), _texts(guest, "quotes", "themes")
+        for text in facts + own:
+            for iid, pat in ALREADY.items():
+                if iid not in self.about and pat.search(text):
+                    self.about[iid] = text[:140]
+        seen = digest(" . ".join(own or facts[:4]))     # their own words first; facts only when there are none
+        out = {}
+        if seen["motifs"]:
+            out["paint"], out["wall_words"] = seen["motifs"][:4], seen["motifs"][:3]
+        if seen["tone"] or seen["pace"] != 0.5:
+            out["mood_bend"] = {"tone": round(seen["tone"] * 0.15, 3), "pace": round((seen["pace"] - 0.5) * 0.15, 3)}
+        if guest.get("hook"):
+            out["room"] = str(guest["hook"])            # the vetter's first room for them
+        return out
 
     # -- what to ask -------------------------------------------------------
     def next(self):
@@ -100,11 +187,29 @@ class Talk:
                 and i["depth"] not in self.closed]
         if not pool:
             return None
-        top = max(i["depth"] for i in pool)
-        pick = self.rng.choice([i for i in pool if i["depth"] == top])
+        depths = sorted({i["depth"] for i in pool})
+        if self.deep_run >= 2 and len(depths) > 1 and depths[-1] == MAX_DEPTH:
+            depths = depths[:-1]                        # never a third heavy question in a row: come up for air
+        d = depths[-1]
+        if len(depths) > 1 and self.rng.random() < 0.3:
+            d = depths[-2]                              # it wanders; it does not climb a ladder
+        pick = self.rng.choice([i for i in pool if i["depth"] == d])
+        self.deep_run = self.deep_run + 1 if d == MAX_DEPTH else 0
         self.used.add(pick["id"])
         self.at_depth += 1
-        return pick
+        return self._behind(pick)
+
+    def _behind(self, intent):
+        """If the room already holds the bare answer, the thing to learn becomes what is behind it."""
+        fact = self.about.get(intent["id"])
+        if not fact:
+            return intent
+        out = dict(intent)
+        out["known"] = fact
+        out["seeds"] = ["What was that like, from the inside?", "What did that leave in you?", "What do you still carry from there?"]
+        out["learn"] = (f"{intent['learn']}. You already sense this about them: \"{fact}\". Do not ask for that fact "
+                        "and never say how you know it; ask what it was like, what is behind it")
+        return out
 
     def prompt(self, intent):
         """Messages for the local model. It writes the question; the seeds only show the kind."""
@@ -127,7 +232,8 @@ class Talk:
         d = digest(answer)
         self.heard.append({"intent": intent["id"], "text": " ".join((answer or "").split())[:300]})
         if d["declined"] and intent["depth"] >= 2:
-            self.closed.add(intent["depth"])           # they pulled back: leave that depth alone for good
+            self.closed.add(intent["depth"])           # they pulled back: leave that depth alone for good,
+            self.closed.add(MAX_DEPTH)                 # and the heaviest questions with it
             self.depth = max(0, intent["depth"] - 1)
         else:
             self.open += d["opened"]
@@ -136,6 +242,6 @@ class Talk:
             nxt = self.depth + 1
             while nxt in self.closed:
                 nxt += 1
-            if nxt <= MAX_DEPTH and self.at_depth >= 1 and self.open >= need[nxt] and (nxt < 4 or d["opened"] >= 2):
+            if nxt <= MAX_DEPTH and self.at_depth >= (1 if nxt == 1 else 2) and self.open >= need[nxt] and (nxt < 4 or d["opened"] >= 2):
                 self.depth, self.at_depth = nxt, 0
         return feed(intent, d)
