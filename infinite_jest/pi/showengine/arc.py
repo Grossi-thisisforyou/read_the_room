@@ -105,6 +105,8 @@ class Arc:
         self.big_wait = float(d.get("big_wait_s", 24.0))
         self._deep_job: dict | None = None
         self._gathered: list = []                  # image phrases made from the talk (RAM, this visit)
+        self._stage_body, self._stage_dip = {}, 0.0
+        self._stage_t, self._stage_was, self._stage_cross = 0.0, 0, -1e9
         self._gather_t, self._gather_n = -1e9, 0
         self._cellar: list = []                    # pictures prepared for the storm (RAM, this visit)
         self._cook_t, self._cooking = -1e9, False
@@ -185,6 +187,9 @@ class Arc:
         "mood in picture and sound" (faint .. strong) widens or narrows how far they stand from
         the middle. A mood is never only a word on the page."""
         v = float(self.mood[key]) + getattr(self, "_wob", {}).get(key, 0.0) + getattr(self, "_under_body", {}).get(key, 0.0)
+        v += getattr(self, "_stage_body", {}).get(key, 0.0)             # where the talk is: light, closer, close
+        if key == "dark":
+            v += getattr(self, "_stage_dip", 0.0)                       # the room dims for a breath between two stages
         d = getattr(self, "dials", None)
         f = d["mood_force"] if d is not None else 1.0
         return min(1.0, max(0.0, 0.5 + (v - 0.5) * (0.6 + 0.6 * f)))
@@ -336,8 +341,51 @@ class Arc:
             w.said_back = w.said_first = w.images = w.poem = None
 
     # ------------------------------------------------------------------ every tick
+    # -- the three stages, clearly (Baby, 2026-12-01: "clearly have the 3 stages") ------------
+    # One mechanism again: the stage of the talk moves the same four numbers the mood moves, so the
+    # picture and the music both change with it; the voice gets its register, length and tempo from
+    # it; and between two stages the room dims for a breath and the face comes.
+    STAGE_BODY = {1: {"dark": -0.10, "pace": 0.10, "warm": -0.04, "glitch": -0.03},
+                  2: {"dark": 0.03, "pace": 0.0, "warm": 0.06, "glitch": 0.0},
+                  3: {"dark": 0.15, "pace": -0.15, "warm": 0.13, "glitch": 0.04}}
+    STAGE_VOICE = {1: "You have only just met: keep it light and easy.",
+                   2: "You know them a little now: be closer and warmer, about their life and who they are.",
+                   3: "You are close now: speak slowly and quietly, about what lies underneath."}
+
+    def _stage(self) -> int:
+        if not self._was_in or self._talk_t0 is None:
+            return 0
+        return min(3, max(1, int(getattr(self.personal, "depth", 0) or 0)))
+
+    def _stage_voice(self) -> str:
+        return self.STAGE_VOICE.get(self._stage(), "") if self.dials["stages"] > 0 else ""
+
+    def _stage_words(self) -> float:
+        k = min(1.0, self.dials["stages"])
+        return 1.0 + k * {1: -0.3, 3: 0.25}.get(self._stage(), 0.0)
+
+    def _stage_pace(self) -> float:
+        k = min(1.5, self.dials["stages"])
+        return 1.0 + k * {2: 0.05, 3: 0.13}.get(self._stage(), 0.0)
+
+    def _stage_tick(self, now: float) -> None:
+        lv, k = self._stage(), self.dials["stages"]
+        dt = min(1.0, max(0.0, now - self._stage_t))
+        self._stage_t = now
+        want = self.STAGE_BODY.get(lv, {})
+        for key in ("dark", "pace", "warm", "glitch"):
+            cur = self._stage_body.get(key, 0.0)
+            self._stage_body[key] = cur + (want.get(key, 0.0) * k - cur) * min(1.0, dt / 10.0)
+        if lv > self._stage_was >= 1:                       # a threshold: the room dims, the face comes
+            self._stage_cross = now
+            self._next_burst = min(self._next_burst, now + 2.0)
+        self._stage_was = lv
+        x = (now - self._stage_cross) / 9.0                 # nine seconds: down in three, slowly up again
+        self._stage_dip = 0.24 * min(1.5, k) * (x / 0.33 if x < 0.33 else max(0.0, (1.0 - x) / 0.67)) if 0.0 <= x < 1.0 else 0.0
+
     def _arc_tick(self, now: float, in_room: bool) -> None:
         self._apply_dials()
+        self._stage_tick(now)
         if not in_room:
             return
         if not self._warmed and self.exchange and not self.words.busy and self.tv == "flow":
@@ -761,7 +809,7 @@ class Arc:
                 "models": {k: bool(v) for k, v in self.watch.up.items()},
                 "level": int(getattr(self.personal, "depth", 0) or 0) if in_room else 0,
                 "visit_s": round(now - self._talk_t0) if (in_room and self._talk_t0 is not None) else None,
-                "phase_now": self.phase_now(in_room),
+                "phase_now": self.phase_now(in_room), "stage": self._stage(),
                 "poem_button": self._poem_note[0] if now - self._poem_note[1] < 120.0 else "",
                 "music": self.choices["music"] or "", "musics": self.musics(), "page": self.choices["page"],
                 "under": {k: round(v, 2) for k, v in self.under.items()}, "under_top": self.under_top,

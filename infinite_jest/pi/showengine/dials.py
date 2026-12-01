@@ -35,6 +35,8 @@ DIALS = (
     ("thanks_words", "thank you", "thanks", 38.0, 15.0, 60.0, 5.0, "words", ("short", "long")),
     ("turn_pause", "wait after they stop speaking", "any", 1.3, 0.6, 3.0, 0.1, "s", ("quicker", "more patient")),
     ("answer_words", "its answers", "any", 25.0, 8.0, 45.0, 3.0, "words", ("short", "long")),
+    ("stay", "stays with what they said", "any", 1.0, 0.0, 3.0, 1.0, "follow-ups", ("moves on", "stays")),
+    ("stages", "the three stages in voice, picture and sound", "any", 1.0, 0.0, 2.0, 0.25, "x", ("faint", "clear")),
     ("small_talk", "small talk", "any", 1.0, 0.0, 2.0, 0.25, "x", ("quiet", "talkative")),
     ("compliments", "compliments", "any", 2.0, 0.0, 4.0, 1.0, "", ("none", "many")),
     ("deep_from", "larger model joins at level", "any", 3.0, 0.0, 5.0, 1.0, "level", ("early", "late")),

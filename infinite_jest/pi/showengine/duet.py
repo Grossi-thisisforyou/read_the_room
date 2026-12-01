@@ -522,6 +522,9 @@ class Duet(Arc):
         # Baby, 2026-12-01 (after the night test): "the beginning was a bit long, maybe 20 to 40 sec is enough"
         self.greet_span = (20.0, 40.0)       # (the rehearsal dials set both: hello_after, hello_size)
         self.hello_font = 0.05               # of the screen's height (it was 0.12: too big)
+        # what it says, readable in the projection too ([duet] wall_words = false turns it off)
+        self.wall_words = bool(d.get("wall_words", True))
+        self.wall_words_size = float(d.get("wall_words_size", 0.034))
         self.greet_after = self._greet_fixed if self._greet_fixed is not None else 4.0
         self.greet_way = "at once"
         self._greeted = False
@@ -1027,8 +1030,12 @@ class Duet(Arc):
                 self.wish.tone(float(bend.get("tone", 0.0)))
             self._drift()
             first = next((i for i in t.intents if i["id"] == "name_meaning"), None)
-            self._small_talk(t)
-            if hasattr(t, "beats"):          # this question list makes its own way in: glad to meet you first, then the name
+            held, self._stay_hold = self._stay_hold, None
+            if held is None:
+                self._small_talk(t)
+            if held is not None:             # it stayed with what they said: now the thing that was waiting
+                nxt = held
+            elif hasattr(t, "beats"):        # this question list makes its own way in: glad to meet you first, then the name
                 nxt = t.next()
             elif was["id"] == "hello" and first is not None and "name_meaning" not in t.used and not t.known.get("name"):
                 t.used.add("name_meaning")
@@ -1036,6 +1043,17 @@ class Duet(Arc):
                 nxt = first
             else:
                 nxt = t.next()
+            # Baby, 2026-12-01: "have the model pursue a bit more": when they gave it something, it stays
+            # with that for a follow-up or two (the dial) before the next thing it wants to learn
+            n = len(str(text).split())
+            most = int(self.dials["stay"]) if getattr(self, "dials", None) is not None else 0
+            if (nxt is not None and held is None and n >= 5 and self._stay_n < most and not self.words.closed
+                    and not LiveWords.is_question(text) and self.rng.random() < (0.8 if self._stay_n == 0 else 0.45)):
+                self._stay_hold, self._stay_n = nxt, self._stay_n + 1
+                nxt = dict(was, kind="stay", seeds=[], question=True,
+                           learn="more about what they just said: one detail of it, how it was, or why it matters to them")
+            elif held is None:
+                self._stay_n = 0
             self._intent = nxt
             return nxt
         except Exception:
@@ -1046,6 +1064,7 @@ class Duet(Arc):
     def _forget(self) -> None:
         """The visit is over: every word of theirs goes, also where it may sit inside a line of its own."""
         self.profile, self.echo, self._pending, self.asking = [], [], None, None
+        self._stay_hold, self._stay_n = None, 0
         self._friend = False
         self._storm_met = False
         self._arc = None
@@ -1426,6 +1445,7 @@ class Duet(Arc):
         self.profile: list = []             # this visit's conversation: (question, none|short|long, text or "")
         self.echo: list = []                # the visitor's own words, shown back on the TV (this visit only)
         self._echo_key = None               # the turn the last of those lines belongs to
+        self._stay_hold, self._stay_n = None, 0   # the next thing to learn waits while it stays with what they said
         self._kept: dict | None = None      # an answer still being made while a sound interrupted (see _take_turns)
         self.listening = 0.0
         self.turns = 0
@@ -2087,7 +2107,7 @@ class Duet(Arc):
                             self.deep.cancel()
                     self._think = None
             elif kind == "speak":
-                self._say(a[1], now, pace=float(a[2]))
+                self._say(a[1], now, pace=float(a[2]) * self._stage_pace())
                 self._visit_words.add(talk.norm(a[1]))
                 self._asked_intent = self._intent
                 self._next_burst = max(now + 1.0, self._next_burst - 6.0)   # an exchange brings the face on
@@ -2153,6 +2173,8 @@ class Duet(Arc):
             return
         T = self.taker
         if not k.get("sent"):
+            if self.words.busy and self._pending is None and getattr(self.words, "front_now", "reply") != "reply":
+                self.words.cancel()                         # a thought of its own, a hello in stock: the answer comes first
             if self.words.busy or self._pending is not None:
                 return                                      # the model is busy: asked as soon as it is free
             said = k["dialogue"][-1][1] if k["dialogue"] else ""
@@ -2187,7 +2209,8 @@ class Duet(Arc):
             about = [x for x in ("; ".join(self._facts()[:6]) if self.guest and self._named else "",
                                  self._appearance()) if x]
             self.words.mind = "; ".join(x for x in (str(self.mood.get("mind") or ""), self._feeling()) if x)
-            lim = int(min(k["max"], self.dials["answer_words"]))
+            lim = int(max(6, min(k["max"], self.dials["answer_words"]) * self._stage_words()))
+            self.words.stage = self.deep.stage = self._stage_voice()
             if self._route(said, LiveWords.is_question(said)) == "big":
                 # the small model says its first few words at once; the larger one makes what follows.
                 # They take turns (Baby, 2026-12-01: "both language models working simultaneously
@@ -2387,8 +2410,38 @@ class Duet(Arc):
         try:
             self._draw_wall(surf, now)
             self._pale(surf)
+            self._draw_said(surf, now)
         finally:
             self._prof["wall"] += time.perf_counter() - t0
+
+    def _draw_said(self, surf, now: float) -> None:
+        """What it says, to read in the projection (Baby, 2026-12-01: "i'd love to read also what the
+        pi is saying ... in the projection"). Small and quiet, low on the wall, one grey, typed as it
+        speaks; it stays while the voice sounds and a little after, then fades. Its own words only."""
+        if not self.wall_words or not self.caption:
+            return
+        age = now - self.caption_t
+        until = max(self.caption_t + 9.0, self._spoke_until + 3.0)
+        if age < 0 or now > until + 2.0:
+            return
+        w, h = surf.get_size()
+        f = self._font(max(12, int(h * self.wall_words_size)))
+        shown = self.caption[: int(age * 18) + 1]
+        lines, line = [], ""
+        for word in shown.split(" "):
+            if line and f.size(line + " " + word)[0] > w * 0.72:
+                lines.append(line)
+                line = word
+            else:
+                line = (line + " " + word) if line else word
+        lines = (lines + [line])[-3:]
+        alpha = int(190 * max(0.0, min(1.0, (until + 2.0 - now) / 2.0)))
+        y = int(h * 0.90) - (len(lines) - 1) * f.get_linesize()
+        for t in lines:
+            img = f.render(t, True, (196, 194, 188))
+            img.set_alpha(alpha)
+            surf.blit(img, ((w - img.get_width()) // 2, y))
+            y += f.get_linesize()
 
     def _pale(self, surf) -> None:
         """Melancholy: the picture grows paler, washed out, as far as the melancholy has come."""
@@ -3182,7 +3235,10 @@ class LiveWords:
             limit = min(limit, 14) if limit else 14
         if asked:                                 # they asked it something: the answer first, a real one (see ANSWER);
             learn, limit = None, 0                # what it wanted to learn can wait a turn
-        if learn and learn.get("kind") == "chat":     # ordinary warm talk between the questions (Baby, 2026-11-30)
+        if learn and learn.get("kind") == "stay":     # it stays with what they said (Baby: "pursue a bit more")
+            want = (" Stay with what they just said: your question asks for one detail of it, how it was, or why "
+                    "it matters to them. Do not move to a new subject.")
+        elif learn and learn.get("kind") == "chat":   # ordinary warm talk between the questions (Baby, 2026-11-30)
             # the fixed instructions stay first and unchanged (the model has them cached): the change of
             # register is said in the note that comes last
             want = (" This time it is not a question round: stay with them, this is ordinary warm talk between two "
@@ -3196,6 +3252,7 @@ class LiveWords:
         note = (want.strip() + ((" What you know about them: " + about) if about else "")
                 + ((" On your mind today, which may colour how you speak: " + " ".join(mind.split()[:16]))
                    if mind else "") + self._avoid(avoid)
+                + ((" " + self.stage) if getattr(self, "stage", "") else "")
                 + (f" This time use at most {int(limit)} words." if limit else "")).strip()
         # ONE fixed text per model, always the same, so the model never reads it or the conversation a
         # second time (first rehearsal, 2026-12-01: answers far too slow). A question changes only the
@@ -3215,7 +3272,9 @@ class LiveWords:
         if note:
             msgs.append({"role": "system", "content": note})       # what changes each turn comes last
         self.said_first = None
-        threading.Thread(target=self._run, args=(msgs, "reply"), name="ij-words", daemon=True).start()
+        # it writes no further than it may speak (every word costs time on the Pi)
+        most = (int(limit * 1.7) + 12) if limit else None
+        threading.Thread(target=self._run, args=(msgs, "reply", most), name="ij-words", daemon=True).start()
         return True
 
     def greetings(self, avoid: list[str] | None = None) -> None:
@@ -3431,6 +3490,7 @@ class LiveWords:
         import http.client
         import urllib.parse
         gen = self._gen
+        self.front_now = front
         if front == "warm":
             try:
                 for one in msgs:

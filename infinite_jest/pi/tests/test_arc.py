@@ -356,3 +356,65 @@ def test_from_answer_to_answer_the_model_has_read_everything_but_the_last_lines(
         moved += 1                                         # (the start of the talk moved on: every third exchange)
     assert moved <= 2
     assert "c" not in sent[0][-1]["content"].split("of that kind")[-1].split("|")[-1].strip(". ")   # two examples, not three
+
+
+def test_it_stays_with_what_they_said_and_the_three_stages_are_in_voice_picture_and_sound():
+    """Baby, 2026-12-01: "have the model pursue a bit more and also clearly have the 3 stages"."""
+    from test_duet import duet_engine
+    eng, clock, duet, audio = duet_engine(guest="", dials={"mood_chaos": 0, "stay": 2, "stages": 1})
+    duet.rng.random = lambda: 0.0
+    was = {"id": "hello", "depth": 0, "feeds": ["words", "mood"]}
+    first = duet._learn_next({"intent": was}, "i came by train from hamburg this morning")
+    assert first["kind"] == "stay" and duet._stay_hold is not None        # it stays; the next thing waits
+    held = duet._stay_hold
+    second = duet._learn_next({"intent": first}, "yes")                    # then the thing that waited
+    assert second is held and duet._stay_hold is None
+    got = []
+    w = LiveWords("http://127.0.0.1:9/none")
+    w._run = lambda msgs, kind, *a: got.append((msgs[-1]["content"], a))
+    w.stage = duet.STAGE_VOICE[3]
+    assert w.reply([], "", [], learn=first, dialogue=[("room", "hello"), ("person", "i came by train")], limit=10)
+    import time
+    for _ in range(100):
+        if got:
+            break
+        time.sleep(0.01)
+    note, a = got[0]
+    assert "Stay with what they just said" in note and "slowly and quietly" in note and a == (29,)
+    # the stages: the same four numbers the mood moves, so picture and sound follow; a dim breath between
+    duet._was_in, duet._talk_t0 = True, 0.0
+    base = duet._body("dark")
+    for lv in (1, 2, 3):
+        duet.personal.depth = lv
+        for i in range(600):
+            duet._stage_tick(1000.0 * lv + i * 0.1)
+        if lv == 1:
+            light = duet._body("dark")
+    assert light < base < duet._body("dark") and duet._stage_words() > 1.0 and duet._stage_pace() > 1.0
+    duet.personal.depth = 2
+    duet._stage_tick(5000.0); duet._stage_tick(5000.5)
+    duet.personal.depth = 3
+    duet._stage_tick(5001.0)
+    duet._stage_tick(5004.0)
+    assert duet._stage_dip > 0.15                                           # the room dims between two stages
+    duet._stage_tick(5012.0)
+    assert duet._stage_dip == 0.0
+
+
+def test_what_it_says_can_be_read_in_the_projection():
+    """Baby, 2026-12-01: "i'd love to read also what the pi is saying ... in the projection"."""
+    import pygame
+    from test_duet import duet_engine
+    eng, clock, duet, audio = duet_engine(guest="")
+    pygame.font.init()
+    duet.caption, duet.caption_t, duet._spoke_until = "oh, by train. where did it leave from?", 100.0, 104.0
+    a = pygame.Surface((960, 540)); a.fill((0, 0, 0))
+    duet._draw_said(a, 103.0)
+    low = pygame.surfarray.array3d(a)[:, int(540 * 0.86):, :]
+    assert low.max() > 60 and pygame.surfarray.array3d(a)[:, :int(540 * 0.8), :].max() == 0   # small, low on the wall
+    b = pygame.Surface((960, 540)); b.fill((0, 0, 0))
+    duet._draw_said(b, 125.0)
+    assert pygame.surfarray.array3d(b).max() == 0                             # and gone again after it has spoken
+    duet.wall_words = False
+    duet._draw_said(b, 103.0)
+    assert pygame.surfarray.array3d(b).max() == 0

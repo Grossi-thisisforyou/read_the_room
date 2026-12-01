@@ -37,7 +37,7 @@ def duet_engine(**cfg):
     _tmp = tempfile.mkdtemp()
     eng.cfg["duet"] = {"dials_file": os.path.join(_tmp, "dials.json"), "choices_file": os.path.join(_tmp, "choices.json"),
                        "models_dir": "/nonexistent", "guest": "", "mood": "calm", "footage_dirs": [],
-                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0, "talking_flag": "", "greet_first": False, "mood_drift_max_s": 0, "melancholy": False, "model_watch": False, "pace_levels": False, "dials": {"mood_chaos": 0},
+                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0, "talking_flag": "", "greet_first": False, "mood_drift_max_s": 0, "melancholy": False, "model_watch": False, "pace_levels": False, "dials": {"mood_chaos": 0, "stay": 0, "stages": 0},
                        "mood_file": os.path.join(tempfile.mkdtemp(), "mood.json"), **cfg}
     eng.machine.cfg.release_time, eng.machine.cfg.wipe_time, eng.machine.cfg.max_visit = 40.0, 8.0, 1e9
     duet = Duet(eng.cfg, eng)
@@ -1386,7 +1386,7 @@ def test_ordinary_talk_gets_its_own_wording_for_the_model(monkeypatch):
     from showengine import duet as D
     w = D.LiveWords("http://127.0.0.1:9/none")
     got = []
-    monkeypatch.setattr(w, "_run", lambda msgs, kind: got.append(msgs[-1]["content"]))   # the note that changes each turn
+    monkeypatch.setattr(w, "_run", lambda msgs, kind, *a: got.append(msgs[-1]["content"]))   # the note that changes each turn
     w.reply([("who are you?", "i am anna")], learn={"id": "chat_greet_1", "kind": "chat", "learn": "be glad to meet them",
                                                     "seeds": ["nice to meet you, anna."]})
     for _ in range(50):
@@ -1698,7 +1698,7 @@ def test_a_question_from_the_person_gets_a_real_answer_first(monkeypatch):
         assert not LiveWords.is_question(t), t
     w = LiveWords("http://127.0.0.1:9/none")
     got = []
-    monkeypatch.setattr(w, "_run", lambda msgs, kind: got.append(msgs))
+    monkeypatch.setattr(w, "_run", lambda msgs, kind, *a: got.append(msgs))
     learn = {"id": "name_meaning", "learn": "what their name means", "seeds": ["x"]}
 
     def ask(text):
