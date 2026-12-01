@@ -2,96 +2,128 @@
 
 **A performance installation by J R A. Room 401, The New School, 72 Fifth Avenue, New York.
 Dec 9 to Dec 22, 2026, 12:00 to 22:00, closed Saturdays.**
+Book at [jasperengelhardt.com/visit.html](https://jasperengelhardt.com/visit.html).
 
 *The best performance you have ever seen.*
 
-Infinite Jest is an automated, adaptive performance that runs on a small computer
-hidden in the room. It reads each visitor and plays to them: the images, the music,
-the words and the questions shift until it finds what holds that one person. It is a
-piece about dark data and custom-made intimacy. The method it borrows, personality
-profiling from a digital footprint, is the method behind the Cambridge Analytica
-scandal. Here it is done in plain sight, to people who agreed to it, and it still goes
-too far.
+An automated, adaptive performance that runs on a Raspberry Pi hidden in the room. It
+talks with each visitor, reads them, and plays to them with images, music, voice and
+questions. A piece about dark data and custom-made intimacy.
 
-![The room reading a visitor](docs/media/stills/profiling-dossier.jpg)
+![A room the Pi dreamed](docs/media/stills/pi/room-pool-lilac.jpg)
 
-Status (Nov 24, 2026): running on the Raspberry Pi in test; install in room 401 the
-week of Dec 4; first visitors Dec 9. Book at
-[jasperengelhardt.com/visit.html](https://jasperengelhardt.com/visit.html).
+## Where it stands (Dec 1, 2026)
 
-<img src="docs/media/flyer.jpg" alt="Flyer: Infinite Jest. The best performance you have ever seen." width="320">
+- The show runs on the Pi in room 401 and is in rehearsal.
+- Conversation works with the small language model. The larger models are being
+  installed this week (see [models](#models)).
+- Music: three options plus a free jazz version, switchable live; the final pick is open.
+- Still to do: mount the ceiling camera, tune answer speed, final music choice.
 
-## The concept
+## How a visit goes
 
-One person at a time stands on a marked spot in a dark room facing a screen. The room
-has already looked them up (every guest agrees to this when booking). From the
-moment they enter, it watches how they stand, move, speak and fall silent, and it
-adapts.
+One person at a time (the room counts if more come in). There is no fixed script.
 
-- **It never resets while you stay.** A visit is one long arc, not a loop. Leave and the
-  room forgets you.
-- **Waves.** The music and the picture move in tides of two and a half to five and a half
-  minutes: they build, swell and ebb together, so the room breathes.
-- **A conversation.** The room asks a question, listens for about eleven seconds, and
-  answers. It only notices *whether* and *how long* you spoke, never what you said: the
-  microphone measures loudness and voice activity and records nothing.
-- **It never repeats a sentence.** Every line is new. A small local language model writes
-  fresh lines live, around a bank of hand-written ones.
-- **Family footage.** Donated home movies from a family archive are the main imagery,
-  cut into a moving collage with the room's own paintings, the guest's public pictures
-  and the live camera.
-- **A face that grows.** After a couple of minutes of presence, a small neural network
-  slowly grows a face on the screen, in bursts, while the visitor stays still.
-- **A daily mood.** Each day the room wakes in a different mood (dread, boredom, calm,
-  wonder, longing, fear, elation) that colours everything it says that day.
-- **Five rooms.** Inside the performance the imagery moves between five scenes:
-  *the wound*, *the writing*, *the fall*, *the mirror* and *the dark*. A learning loop
-  (a bandit) tries them and stays with what holds the visitor longest compared with
-  their own baseline.
-- **The reveal.** Near the end the room shows the visitor what it thinks it knows about
-  them, then says it is all being deleted.
+- **Hello** after 20 to 40 seconds, then a real conversation. The room listens to what
+  you say and answers; it moves through three levels of intimacy, reaching the deepest
+  around six to seven minutes in.
+- **The storm.** A glitch storm, a "dream explosion" of the room's own pictures, with
+  music that swells to full.
+- **Melancholy and a poem.** Then the room finds its own way to thank you and say goodbye,
+  around ten minutes in. It can go on if you stay.
+- **Mood.** The room's mood wanders all the time and changes picture, colour, pace,
+  glitch and sound, with some chance in it.
+- **Empty room.** It keeps dreaming: new pictures, and poems spoken into the empty room
+  at random times.
+- **Never twice.** No sentence, image or melody is meant to repeat. Everything is made
+  on the Pi, live.
 
-## Contents
+## System
 
-| | |
+```
+ mic ──► voice activity ─► speech to text ─┐
+ camera ─► faces · expression · words ─────┼─► show engine ─┬─► TV (talk, faces, words) + voice
+ guest file (public research, booking) ────┘   arc · mood    ├─► projector (dream wall)
+                                                dials        └─► speaker (music)
+ language models (talk, deeper voice, background mind) · painter · dream net
+```
+
+| Part | What it is |
 |---|---|
-| [Samples](docs/samples.md) | Music and stills from the Pi |
-| [Room 401](docs/room-401.md) | Photos of the room, floor plan, installation plan |
-| [OCEAN and Cambridge Analytica research](docs/research.md) | How the profiling works, and what we tested |
-| [Technical breakdown](docs/technical.md) | Hardware, software and every AI model on the Pi |
-| [The shell](docs/shell.md) | The 3D-printed "stone" case for the Pi |
-| [The booking tool](docs/booking.md) | The sign-up page, terms and booking list |
-| [References](docs/references.md) | Research, sources and software |
-| [Earlier concept](docs/archive/read-the-room-concept.md) | *Read the Room*, Oct 2026 (superseded) |
+| Computer | Raspberry Pi 5, 16 GB, Active Cooler, 256 GB card, 3D-printed stone case |
+| Screens | Room TV on HDMI 0 (talk and voice), Optoma projector on HDMI 1 (dream wall) |
+| Camera | Insta360 X4 as USB webcam, ceiling mount pending |
+| Microphone | RØDE USB mic |
+| Speaker | JBL IRX108BT over Bluetooth for music; the voice plays through the TV |
+| Control | A web page on the Pi: load, heat, volumes, music switch, rehearsal dials, counts |
 
-## Where the code is
+Software: Python (asyncio, pygame, numpy) show engine, llama.cpp, stable-diffusion.cpp,
+ONNX Runtime, faster-whisper, Piper. Music is synthesised live in numpy, no samples.
+More in [the technical breakdown](docs/technical.md).
 
-The work is being built in parallel branches, each with an open pull request, and
-merged as each part is tested on the Pi:
+## Models
 
-| Part | Folder | Pull request |
+All run on the Pi's CPU, offline.
+
+| Model | Job | Status |
 |---|---|---|
-| Show engine (the Pi app, two screens, conversation, mood) | `infinite_jest/pi`, `infinite_jest/dream` | [#4](https://github.com/Grossi-thisisforyou/read_the_room/pull/4) |
-| Interface contract | `docs/CONTRACT.md` | [#5](https://github.com/Grossi-thisisforyou/read_the_room/pull/5) |
-| Case and boot splash | `infinite_jest/case` | [#6](https://github.com/Grossi-thisisforyou/read_the_room/pull/6) |
-| Profiler and local language model voice | `infinite_jest/profiler`, `infinite_jest/oracle` | [#8](https://github.com/Grossi-thisisforyou/read_the_room/pull/8) |
-| Visuals and music | `infinite_jest/visuals`, `infinite_jest/audio` | [#9](https://github.com/Grossi-thisisforyou/read_the_room/pull/9) |
-| The written voice | `infinite_jest/text` | [#10](https://github.com/Grossi-thisisforyou/read_the_room/pull/10) |
-| All modules together, simulated visits | `infinite_jest/integration` | [#11](https://github.com/Grossi-thisisforyou/read_the_room/pull/11) |
-| Offline install, network, watchdog | `infinite_jest/deploy` | [#12](https://github.com/Grossi-thisisforyou/read_the_room/pull/12) |
+| Qwen2.5-1.5B-Instruct, Q4_K_M | Quick voice: every turn of the conversation | On the Pi |
+| Qwen3-4B-Instruct-2507, Q4_K_M | Deeper voice when the talk gets complex or intimate | Being installed |
+| Qwen2.5-3B-Instruct, Q4_K_M | Fallback for the deeper voice | Being installed |
+| Qwen2.5-7B-Instruct, Q4_K_M | Background mind: thinks between turns, writes poems | Being installed, only if memory allows |
+| SmolVLM2-500M-Video-Instruct, Q8_0 | Eyes: describes what the camera sees, in words | On the Pi |
+| YuNet + MobileFaceNet expression | Finds faces (to cover them) and reads expression | On the Pi |
+| Silero VAD v6 | Hears when someone speaks | On the Pi |
+| faster-whisper base.en | Speech to text | On the Pi |
+| Piper | The room's spoken voice | On the Pi |
+| SD-Turbo + TAESD | Paints new pictures in the background | On the Pi |
+| Dream net (own) | The live, never-repeating wall image | On the Pi |
 
-The booking page lives in the website repo,
-[Grossi-thisisforyou/jasperengelhardt](https://github.com/Grossi-thisisforyou/jasperengelhardt).
+## Samples
+
+Current music, rendered by the show's own synthesiser (single takes; it never plays the
+same way twice). Click a file, then "View raw" to play.
+
+| Option | Melancholy | Storm |
+|---|---|---|
+| 1 Noir | [listen](docs/media/audio/current/1_noir_melancholy.mp3) | [listen](docs/media/audio/current/1_noir_storm.mp3) |
+| 2 Cathedral | [listen](docs/media/audio/current/2_cathedral_melancholy.mp3) | [listen](docs/media/audio/current/2_cathedral_storm.mp3) |
+| 3 Rain | [listen](docs/media/audio/current/3_rain_melancholy.mp3) | [listen](docs/media/audio/current/3_rain_storm.mp3) |
+| Free jazz | [grief](docs/media/audio/current/free_jazz_grief.mp3) | [anger](docs/media/audio/current/free_jazz_anger.mp3) |
+
+Pictures from the show:
+
+<img src="docs/media/stills/pi/room-lift-rose.jpg" width="48%"> <img src="docs/media/stills/pi/darkface-wall.jpg" width="48%">
+
+Older samples and stills: [docs/samples.md](docs/samples.md).
 
 ## Privacy, in short
 
-- All AI runs on the Pi, offline. Nothing from the room goes to the internet.
-- The camera image stays in memory only. The microphone measures level and voice
-  activity and is never recorded or transcribed.
-- Everything about a visit is wiped when the visitor leaves.
-- Guest research uses public material only and is deleted on Dec 23, 2026. No guest
-  data is in this repository.
-- The family footage is read from a USB stick in the room and is not in this repository.
+As in the [terms](https://jasperengelhardt.com/terms.html):
 
-Made at Parsons School of Design, The New School, Fall 2026, in the course
-*Small Linux Devices, Large Language Models*. Built with the help of Claude (Anthropic).
+- Before a visit, the Pi searches the web for the guest's name and reads public material
+  only. The file stays on the Pi and is deleted on Dec 23, 2026.
+- In the room, speech is turned into text on the Pi; the sound is discarded at once.
+  What you say is kept for your visit only, unless you agree out loud to be remembered.
+- The camera's view is described in words; no picture is stored. Faces are covered on
+  screen. The descriptions stay on the Pi until Dec 23, 2026.
+- Only after a spoken yes does the Pi keep your first name and a face description
+  (numbers, not a picture) to know you if you come back.
+- No guest data is in this repository.
+
+## More
+
+| | |
+|---|---|
+| [Technical breakdown](docs/technical.md) | Hardware, software, models |
+| [Room 401](docs/room-401.md) | Photos, floor plan |
+| [Research](docs/research.md) | Profiling from a digital footprint |
+| [The shell](docs/shell.md) | The 3D-printed stone case |
+| [Booking](docs/booking.md) | Sign-up page and terms |
+| [References](docs/references.md) | Sources and software |
+
+The code is in open pull requests (show engine: [#4](https://github.com/Grossi-thisisforyou/read_the_room/pull/4)).
+The booking page lives in [Grossi-thisisforyou/jasperengelhardt](https://github.com/Grossi-thisisforyou/jasperengelhardt).
+
+Made at Parsons School of Design, The New School, Fall 2026, in *Small Linux Devices,
+Large Language Models*. Built with the help of Claude (Anthropic).

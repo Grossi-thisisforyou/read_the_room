@@ -1,5 +1,7 @@
 # Samples
 
+*The current music (Dec 1) and new pictures from the Pi are on the [main page](../README.md#samples). This page keeps the earlier samples from November.*
+
 Everything here was rendered by the show's own code. The music comes from the same
 synthesiser that runs live on the Pi; it never plays the same way twice, so these are
 single takes, not tracks.
@@ -8,7 +10,7 @@ single takes, not tracks.
 
 | Sample | What it is |
 |---|---|
-| [music-waves.mp3](media/audio/music-waves.mp3) (10 min) | **The current sound.** The ambient engine following the room's tide: waves of 2.5 to 5.5 minutes that build, swell and ebb with the picture. |
+| [music-waves.mp3](media/audio/music-waves.mp3) (10 min) | An earlier sound: The ambient engine following the room's tide: waves of 2.5 to 5.5 minutes that build, swell and ebb with the picture. |
 | [music-freeflow.mp3](media/audio/music-freeflow.mp3) (9.5 min) | The same engine without the tide, drifting freely. Kept for comparison. |
 | [early-techno-set.mp3](media/audio/early-techno-set.mp3) (10 min) | The first sound, Nov 14: deep, dark industrial techno, generated in real time by a long-form arranger. Still available on the Pi as the "techno" style. |
 
