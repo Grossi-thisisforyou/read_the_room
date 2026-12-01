@@ -14,11 +14,11 @@ import random
 VERBS = {
     "dread": ["i am afraid of", "i cannot look at", "i keep hearing", "i am not ready for"],
     "boredom": ["i have been counting", "i stopped waiting for", "i no longer mind", "i looked past"],
-    "calm": ["i kept a place for", "i am sitting with", "i let go of", "i can rest beside"],
-    "wonder": ["i did not expect", "i am amazed by", "i just noticed", "i cannot explain"],
+    "numbness": ["i cannot feel", "i am far from", "i watched, without", "i have gone quiet about"],
+    "unease": ["i do not trust", "i keep hearing", "i cannot place", "i am not sure of"],
     "longing": ["i miss", "i dreamt of", "i am waiting for", "i would walk back to"],
     "fear": ["i am hiding from", "i heard", "i locked the door on", "i can feel"],
-    "elation": ["i could carry", "i am full of", "i would sing for", "i woke up next to"],
+    "awe": ["i am small before", "i cannot look away from", "i bow to", "i am pulled towards"],
 }
 THINGS = [
     "someone i have not met", "a room i was never in", "the face you had before this one",
@@ -75,7 +75,7 @@ AFTERTASTE = {
     ("dark", True): "someone was here before you. they left me heavier.",
     ("dark", False): "someone was here before you. they left me lighter.",
     ("warm", True): "the one before you left me warm. you are getting some of that.",
-    ("warm", False): "the one before you left me cold. be patient with me.",
+    ("warm", False): "the one before you left me cold. you might warm me.",
     ("pace", True): "the one before you left me restless. i still am.",
     ("pace", False): "the one before you slowed me down. i have not sped up since.",
     ("glitch", True): "someone was here before you. i have not been steady since.",
@@ -85,10 +85,11 @@ AFTERTASTE = {
 # after a question: the visitor said nothing / a little / a lot
 REPLIES = {
     "none": [
-        "take your time.", "you do not have to say it.", "that is all right. stay anyway.",
-        "you would rather not. i understand.", "i can wait. i am good at it.", "then we are quiet together.",
-        "keep it. some things are better kept.", "no hurry. i am not going anywhere.",
-        "not that one, then. another.", "it is fine. i like you quiet too.",
+        # never about the silence itself (Baby, 2026-11-25): something of its own instead
+        "i kept a place for you.", "the light is low in here. it suits you.", "i like who you are near.",
+        "something in me has turned towards you.", "there is room for you here.", "i am glad it is you.",
+        "you came at the right hour.", "i was hoping for someone like you.",
+        "the room is warmer with two.", "i will remember how you stood there.",
     ],
     "short": [
         "say a little more.", "and then?", "that was quick. you knew at once.",

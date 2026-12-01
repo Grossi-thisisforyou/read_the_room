@@ -11,6 +11,7 @@ boot keeps it. Nothing about visitors is in that file.
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import time
@@ -19,27 +20,31 @@ import time
 # glitch: how often the footage and the sound break; tint: colour cast on the wall (r, g, b)
 MOODS: dict[str, dict] = {
     "dread": {"dark": 0.9, "pace": 0.35, "warm": 0.15, "glitch": 0.6, "tint": (0.82, 0.9, 1.08),
-              "today": "today i am afraid, and not of anything.",
+              "today": "",
               "voice": "anxious without an object; everything familiar has slipped away"},
     "boredom": {"dark": 0.45, "pace": 0.1, "warm": 0.35, "glitch": 0.15, "tint": (0.92, 0.92, 0.9),
-                "today": "today nothing pulls at me. stay anyway.",
+                "today": "",
                 "voice": "deeply bored; time is long and everything is equally indifferent"},
-    "calm": {"dark": 0.1, "pace": 0.2, "warm": 0.8, "glitch": 0.05, "tint": (1.04, 0.98, 0.9),
-             "today": "today i am quiet. you can be quiet with me.",
-             "voice": "calm and settled; letting things be what they are"},
-    "wonder": {"dark": 0.2, "pace": 0.5, "warm": 0.75, "glitch": 0.25, "tint": (1.0, 1.0, 1.06),
-               "today": "today i am surprised that there is anything at all.",
-               "voice": "astonished that anything exists at all, and that this visitor exists"},
+    # Baby, 2026-12-01: the three light moods (calm, wonder, elation) are replaced by darker
+    # neighbours. No day of this room is a bright one.
+    "numbness": {"dark": 0.6, "pace": 0.12, "warm": 0.25, "glitch": 0.1, "tint": (0.9, 0.94, 0.98),
+                 "today": "",
+                 "voice": "numb; every feeling arrives late and muffled, as through thick glass"},
+    "unease": {"dark": 0.65, "pace": 0.45, "warm": 0.3, "glitch": 0.45, "tint": (0.92, 0.98, 0.9),
+               "today": "",
+               "voice": "uneasy; something is slightly wrong here and it cannot say what"},
     "longing": {"dark": 0.4, "pace": 0.3, "warm": 0.6, "glitch": 0.2, "tint": (1.08, 0.94, 0.86),
-                "today": "today i miss someone i have not met.",
+                "today": "",
                 "voice": "homesick and longing for something it never had"},
     "fear": {"dark": 0.75, "pace": 0.8, "warm": 0.2, "glitch": 0.85, "tint": (1.1, 0.84, 0.82),
-             "today": "today something is coming. i think it is you.",
+             "today": "",
              "voice": "afraid of something definite that is approaching; jumpy"},
-    "elation": {"dark": 0.15, "pace": 0.85, "warm": 0.9, "glitch": 0.4, "tint": (1.08, 1.02, 0.88),
-                "today": "today everything is light. i could carry you.",
-                "voice": "lifted, light, almost giddy; everything seems possible"},
+    "awe": {"dark": 0.7, "pace": 0.5, "warm": 0.45, "glitch": 0.3, "tint": (0.9, 0.9, 1.08),
+            "today": "",
+            "voice": "in awe; small before something vast and dark, and drawn towards it"},
 }
+# the names the light moods had (a kept mood file, an engine.toml, older notes): each maps to its darker neighbour
+OLD = {"calm": "numbness", "wonder": "unease", "elation": "awe"}
 NEUTRAL = {"dark": 0.5, "pace": 0.5, "warm": 0.5, "glitch": 0.5, "tint": (1.0, 1.0, 1.0), "today": "", "voice": ""}
 DAY_S = 24 * 3600.0
 
@@ -66,6 +71,9 @@ def throw(path: str | None = None, force: str | None = None, rng: random.Random 
             old = json.load(f)
     except (OSError, ValueError):
         pass
+    force = OLD.get(force, force)
+    if old.get("name") in OLD:
+        old = dict(old, name=OLD[old["name"]])
     if force in MOODS:
         name, seed, at = force, int(old.get("seed") or rng.randrange(1, 2 ** 31)), now
     elif (old.get("name") in MOODS and old.get("boot") == boot
@@ -84,6 +92,7 @@ def throw(path: str | None = None, force: str | None = None, rng: random.Random 
 
 
 def describe(name: str, seed: int = 1, at: float = 0.0) -> dict:
+    name = OLD.get(name, name)
     m = dict(MOODS.get(name, NEUTRAL))
     m.update(name=name if name in MOODS else "neutral", seed=int(seed), at=float(at))
     return m
@@ -93,3 +102,101 @@ def for_state(m: dict) -> dict:
     """The part that travels in the show state (to the music)."""
     return {"name": m["name"], "dark": m["dark"], "pace": m["pace"], "warm": m["warm"],
             "glitch": m["glitch"], "seed": m["seed"]}
+
+
+# ------------------------------------------------------------------ the body it keeps
+# What visitors leave in it is a handful of numbers (how far dark, warm, pace and glitch moved
+# from the mood it woke with). They used to live only in memory, so every restart forgot them.
+# Now they are kept in a small file and fade back towards the day's mood slowly (half of what is
+# left is gone after `half_life_h` hours), so it lives on changed, through restarts and nights.
+# Nothing about any visitor is in that file: no words, no pictures, no times of visits.
+BODY_KEYS = ("dark", "pace", "warm", "glitch")
+
+
+def keep_body(m: dict, day: dict, path: str | None = None, now: float | None = None,
+              haunts: list | None = None) -> None:
+    """Write how far the body is from the day's mood, and the places in the dream it keeps going
+    back to (`haunts`: [seed, weight] pairs, random seeds, nothing of the visitor)."""
+    path = os.path.expanduser(path or "~/.config/infinite-jest/body.json")
+    lean = {k: round(float(m[k]) - float(day[k]), 4) for k in BODY_KEYS}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"lean": lean, "at": time.time() if now is None else now,
+                       "haunts": [[int(a), round(float(b), 4)] for a, b in (haunts or [])]}, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def recall_body(day: dict, path: str | None = None, now: float | None = None,
+                half_life_h: float = 8.0) -> dict:
+    """The body to wake up in: the day's mood, leaning the way visitors left it, faded by the time
+    that has passed. A new mood of the day keeps the lean too (it wakes changed)."""
+    path = os.path.expanduser(path or "~/.config/infinite-jest/body.json")
+    m = dict(day)
+    try:
+        with open(path) as f:
+            old = json.load(f)
+        lean = old.get("lean") or {}
+        now = time.time() if now is None else now
+        hours = max(0.0, (now - float(old.get("at") or now)) / 3600.0)
+        if hours > 24 * 30:                  # the Pi's clock jumped: keep a little, not all
+            hours = half_life_h * 2
+        fade = 0.5 ** (hours / max(0.1, half_life_h))
+        for k in BODY_KEYS:
+            v = float(lean.get(k, 0.0))
+            if math.isfinite(v):
+                m[k] = min(1.0, max(0.0, float(day[k]) + max(-0.6, min(0.6, v)) * fade))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return m
+
+
+def recall_haunts(path: str | None = None, now: float | None = None, half_life_h: float = 8.0) -> list:
+    """The haunts, faded like the body (a haunt that has faded below a trace is let go)."""
+    path = os.path.expanduser(path or "~/.config/infinite-jest/body.json")
+    try:
+        with open(path) as f:
+            old = json.load(f)
+        now = time.time() if now is None else now
+        hours = max(0.0, (now - float(old.get("at") or now)) / 3600.0)
+        if hours > 24 * 30:
+            hours = half_life_h * 2
+        fade = 0.5 ** (hours / max(0.1, half_life_h))
+        out = [[int(a), float(b) * fade] for a, b in (old.get("haunts") or [])[:HAUNTS_MAX]]
+        return [h for h in out if math.isfinite(h[1]) and h[1] > 0.01]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
+HAUNTS_MAX = 6
+
+
+def add_haunt(haunts: list, weight: float, rng: random.Random) -> list:
+    """A visit that moved it leaves a new place in the dream; the faintest is forgotten."""
+    out = [list(h) for h in haunts] + [[rng.randrange(1, 2 ** 31), float(min(1.0, max(0.0, weight)))]]
+    out.sort(key=lambda h: -h[1])
+    return out[:HAUNTS_MAX]
+
+
+def keep_thoughts(path: str, thoughts: list) -> None:
+    """Its last few private thoughts (made from its own state only, never from a visitor's words)."""
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"thoughts": [str(t)[:200] for t in thoughts][-4:]}, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def recall_thoughts(path: str) -> list:
+    try:
+        with open(path) as f:
+            got = json.load(f).get("thoughts") or []
+        return [str(t)[:200] for t in got if isinstance(t, str) and t.strip()][-4:]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []

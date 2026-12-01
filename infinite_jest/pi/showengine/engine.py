@@ -79,6 +79,7 @@ class Engine:
         self.state_hooks: list = []
         self.answer_hooks: list = []         # shows that want the visitor's typed words (kept in memory only)
         self.control_hooks: dict = {}        # extra control-page commands: name -> function(arg)
+        self.mic_hooks: list = []           # fn(audio dict or None, now) for every microphone reading
         self.demo_until = 0.0
         self.hold_until = 0.0                # a show keeps the visit on (someone spoke to it, or was named)
         self.machine = VisitMachine(VisitConfig(**_dataclass_kwargs(VisitConfig, cfg.get("visit", {}))), now)
@@ -184,6 +185,11 @@ class Engine:
             self.sensor.update(clean)
             self._watch_cover(clean, now)
             d = {**d, **clean}            # the modules get the contract fields in their contract shapes
+            for hook in self.mic_hooks:   # at the microphone's own rate (turn-taking), not the picture's
+                try:
+                    hook(clean.get("audio"), now)
+                except Exception:
+                    plugins.report(log, "mic-hook", "a microphone hook failed")
             if self.listen.feed(clean.get("audio"), now, visiting and not self.machine.visit.opted_out):
                 self._heard_line = self.voice.heard(self.machine, now) or ""
             msg = {**msg, "data": d}
@@ -302,7 +308,10 @@ class Engine:
 
     def _on_control(self, d: dict, now: float) -> None:
         cmd, arg = d.get("cmd"), d.get("arg")
-        log.info("control: %s %s", cmd, "" if arg is None else arg)
+        # only the command and never what came with it: a hook's argument can be about a person (what
+        # the eyes describe, a first name, a guest), and the journal is on disk
+        plain = cmd in ("demo", "blackout", "volume", "next", "wipe") and isinstance(arg, (bool, int, float, type(None)))
+        log.info("control: %s %s", str(cmd)[:24], arg if plain and arg is not None else "")
         if cmd == "demo":
             # "pretend someone is here" from the control page: test the show with no camera or mic
             on = (now >= self.demo_until) if arg is None else bool(arg)

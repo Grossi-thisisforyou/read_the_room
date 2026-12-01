@@ -17,7 +17,7 @@ import time
 import numpy as np
 
 log = logging.getLogger("showengine.dreamproc")
-KEYS = ("fps", "speed", "scale", "rest", "active", "progress")
+KEYS = ("fps", "speed", "scale", "rest", "active", "progress", "pull")
 
 
 def _child(conn, kind: str, path: str, fps: float, reach: float) -> None:
@@ -53,6 +53,8 @@ def _child(conn, kind: str, path: str, fps: float, reach: float) -> None:
                     elif k == "progress":
                         if hasattr(dec, "progress"):
                             dec.progress = float(v)
+                    elif k == "haunts":
+                        dr.haunts = tuple((int(a), float(b)) for a, b in v)
                     elif k in KEYS:
                         setattr(dr, k, v)
         except (EOFError, OSError):
@@ -81,6 +83,7 @@ def make(base, kind: str, path: str, fps: float, reach: float = 1.6):
             self.kind, self.path, self.reach = kind, path, reach
             self.fps, self.speed, self.scale, self.rest, self.active = fps, 0.2, 1.0, 1.0, True
             self.progress = 0.0                  # only the face uses it
+            self.pull, self.haunts = 0.0, ()
             self.prev = self.cur = None
             self.t_cur = 0.0
             self.energy, self.centroid = 0.0, (0.0, 0.0)
@@ -136,6 +139,7 @@ def make(base, kind: str, path: str, fps: float, reach: float = 1.6):
                 try:
                     now_state = {k: (round(float(getattr(self, k)), 2) if k != "active" else bool(getattr(self, k)))
                                  for k in KEYS}
+                    now_state["haunts"] = tuple(self.haunts)
                     change = {k: v for k, v in now_state.items() if self._sent.get(k) != v}
                     if self._jolts:
                         change["jolt"] = max(self._jolts)

@@ -67,6 +67,7 @@ button{cursor:pointer}button:hover,button:focus-visible{border-color:var(--gold)
 <div class="sub" id="meta">–</div>
 <div id="state">–</div>
 <div class="sub" id="mood">&nbsp;</div>
+<div class="sub" id="inner">&nbsp;</div>
 
 <h2>The Pi</h2>
 <div class="grid">
@@ -210,6 +211,8 @@ function status(s){
   meter('scrM',wf?Math.min(100,wf/125*100):0,wf>125?'warn':'');
   $('scrN').textContent=`${ff!=null?'face net '+Math.round(ff)+' ms · ':''}footage ${d.clips_ready??'–'} clips · pictures ${d.pictures??'–'}`;
   if(!d.tv)$('state').textContent=(s.phase||'–').toUpperCase();
+  const iv=d.inner||{};
+  $('inner').textContent=d.inner?`inside: ${iv.thought?'“'+iv.thought+'”':'no thought yet'} · ${iv.lean||'as it woke'} · ${iv.haunts} places in the dream · ${iv.poems} poems${iv.next_poem_min!=null?' · next poem in ~'+iv.next_poem_min+' min':''}`:' ';
   $('mood').textContent=d.mood?`mood ${d.mood} · ${d.guest?'guest file':'unknown visitor'}${d.next_guest?' · next: '+d.next_guest:''} · said ${d.said??0} lines`:' ';
 }
 

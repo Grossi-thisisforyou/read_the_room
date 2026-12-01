@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from showengine import protocol as P
+from showengine import talk  # noqa: F401
 from showengine.duet import Duet, Dreamer, FaceModel, GrowingFace, load_guest
 
 from test_core import make_engine, run
@@ -34,7 +35,7 @@ def duet_engine(**cfg):
     eng, clock, sent = make_engine(audio=audio)
     import tempfile
     eng.cfg["duet"] = {"models_dir": "/nonexistent", "guest": "", "mood": "calm", "footage_dirs": [],
-                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0,
+                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0,
                        "mood_file": os.path.join(tempfile.mkdtemp(), "mood.json"), **cfg}
     eng.machine.cfg.release_time, eng.machine.cfg.wipe_time, eng.machine.cfg.max_visit = 40.0, 8.0, 1e9
     duet = Duet(eng.cfg, eng)
@@ -113,7 +114,7 @@ def test_it_never_talks_about_how_it_works():
 
 
 def test_the_face_comes_late_and_in_bursts_and_the_visit_never_resets():
-    eng, clock, duet, audio = duet_engine()
+    eng, clock, duet, audio = duet_engine(look="rooms")
     seen, bursts = [], []
     for _ in range(20 * 60 // 5):                            # twenty minutes in the room
         run(eng, clock, 5, HERE_DATA)
@@ -412,7 +413,7 @@ def test_it_never_says_the_same_sentence_twice():
     run(eng, clock, 5 * 60, HERE_DATA, hz=5)
     again = [x for x in audio.said if x]
     rep = [x for x in set(again) if again.count(x) > 1]
-    assert set(rep) <= {"hello.", duet.mood["today"]} | set(duet.lines["reveal"]) | set(duet.lines["address"])
+    assert set(rep) <= {"hello.", duet.mood["today"]}
 
 
 def test_it_asks_listens_and_answers_what_it_heard():
@@ -696,7 +697,7 @@ def test_duet_covers_faces_by_default():
     eng, clock, duet, audio = duet_engine()
     assert duet.face_cover is not None and duet.glitch.cover is duet.face_cover and duet.material.cover is not None
     mix = duet.status()["mix"]
-    assert mix["photo"] == 0.0 and mix["paint"] == 0.0 and mix["dream"] > mix["family"]   # look "rooms" (2026-11-30)
+    assert mix["photo"] == 0.0 and mix["paint"] == 0.0 and sum(mix.values()) == 0.0   # look "one" (2026-12-01): no pieces
     assert duet_engine(look="collage", family_share=0.5, dream_share=0.2)[2].collage.WEIGHTS["dream"] == 0.2
 
 
@@ -759,11 +760,11 @@ def test_a_guest_who_is_seen_is_named_and_their_file_is_used(tmp_path, monkeypat
     eng.control_hooks["recognised"]("kim")
     run(eng, clock, 20, EMPTY)                                # nobody at the phone: being seen starts the visit
     assert asked == [("kim", "they moved eleven times")]      # the greeting is made from their name and file
-    assert audio.said == ["kim. you are back. what did you pack this time?"] and duet.fork == "vetted"
+    assert audio.said == ["hi, kim.", "kim. you are back. what did you pack this time?"] and duet.fork == "vetted"
     assert duet.asking is not None                            # and it listens
     eng.control_hooks["recognised"]("kim")
     run(eng, clock, 5, EMPTY)
-    assert len(audio.said) == 1 and len(asked) == 1           # once
+    assert len(audio.said) == 2 and len(asked) == 1           # once
 
 
 def test_it_only_speaks_in_exchange_and_is_patient_with_silence(tmp_path, monkeypatch):
@@ -787,7 +788,7 @@ def test_it_only_speaks_in_exchange_and_is_patient_with_silence(tmp_path, monkey
     run(eng, clock, 60, HERE_DATA)                            # no answer for a minute
     assert audio.said == ["oh. hello. who are you?"] and duet.asking is not None   # patient: the question stays open
     eng.handle(P.make(P.CONTROL, {"cmd": "seen", "arg": {"text": "black coat, short bleached hair.", "expression": "smiling"}}), "control")
-    assert duet._appearance() == "black coat, short bleached hair; smiling right now"
+    assert duet._appearance().endswith("black coat, short bleached hair; smiling right now)") and "may be wrong" in duet._appearance()
     duet.on_answer("i am anna")
     run(eng, clock, 5, HERE_DATA)
     assert asked == [[("oh. hello. who are you?", "i am anna")]]     # the model gets the exchange as it was
@@ -862,10 +863,476 @@ def test_rooms_look_wish_and_afterglow(tmp_path):
     import numpy as np
     from showengine import rooms_layer
     eng, clock, duet, audio = duet_engine()
-    assert duet.look_mode == "rooms" and duet.material.paint_share == 0.0 and duet.collage.max_pieces <= 3
+    assert duet.look_mode == "one" and duet.material.paint_share == 0.0 and duet.collage.max_pieces == 0
     w = rooms_layer.Wish(str(tmp_path / "wish.json"))
     w.hear(["the sea", "my mother"])
     if rooms_layer.ROOMS is not None:
         assert w.tags["rooms"] and "sea" not in open(tmp_path / "wish.json").read()   # tags only, never words
     out = rooms_layer.afterglow(np.random.default_rng(1).uniform(0, 255, (96, 96, 3)).astype(np.float32), 0.5)
     assert out.shape == (96, 96, 3) and out.max() <= 255
+
+
+def test_body_survives_a_restart_and_fades(tmp_path):
+    from showengine import mood as M
+    day = M.describe("longing", 1, 0.0)
+    body = dict(day, dark=day["dark"] + 0.4, warm=day["warm"] - 0.3)
+    f = str(tmp_path / "body.json")
+    M.keep_body(body, day, f, now=1000.0)
+    same = M.recall_body(day, f, now=1000.0)
+    assert abs(same["dark"] - body["dark"]) < 1e-6 and abs(same["warm"] - body["warm"]) < 1e-6
+    later = M.recall_body(day, f, now=1000.0 + 8 * 3600, half_life_h=8.0)
+    assert abs((later["dark"] - day["dark"]) - 0.2) < 1e-3          # half the lean is left
+    other = M.describe("dread", 1, 0.0)                               # a new day keeps the lean
+    assert M.recall_body(other, f, now=1000.0)["warm"] < other["warm"]
+    with open(f, "w") as fh:
+        fh.write("not json")
+    assert M.recall_body(day, f)["dark"] == day["dark"]                 # a broken file is ignored
+
+
+def test_duet_keeps_its_body_when_switched_on_again(tmp_path):
+    mf = str(tmp_path / "mood.json")
+    eng, _, duet, _ = duet_engine(mood_file=mf)
+    duet._entry = {k: duet.mood[k] for k in ("dark", "pace", "warm", "glitch")}
+    duet.mood["dark"] = min(1.0, duet.day_mood["dark"] + 0.3) if duet.day_mood["dark"] < 0.7 else duet.day_mood["dark"] - 0.3
+    want = duet.mood["dark"]
+    duet._digest()
+    eng2, _, duet2, _ = duet_engine(mood_file=mf)
+    assert duet2.mood["name"] == duet.mood["name"]
+    assert abs(duet2.mood["dark"] - want) < 0.01
+
+
+
+
+def test_glitch_storms_come_and_go_and_signal_the_music():
+    import random
+    from showengine import rooms_layer
+    st = rooms_layer.Storm(random.Random(4), calm=(300, 1800), storm=(25, 100))
+    levels = [st.level(t * 0.5) for t in range(int(4 * 3600 / 0.5))]          # four hours
+    calm = sum(1 for x in levels if x == 0.0) / len(levels)
+    assert 0.8 < calm < 0.995 and max(levels) > 0.5 and st.n >= 3             # mostly calm, real storms
+    eng, clock, duet, audio = duet_engine()
+    duet.update(eng.state, 0.0) if hasattr(duet, "update") else None
+    assert "storm" in eng.state or duet.storm is not None
+
+
+def test_never_the_same_image_and_only_rooms_made_here():
+    import random, socket
+    import numpy as np
+    from showengine import rooms_layer
+    a = np.random.default_rng(3).integers(0, 255, (90, 160, 3)).astype(np.uint8)
+    r = random.Random(1)
+    b, c = rooms_layer.mistake(a, r), rooms_layer.mistake(a, r)
+    assert (b != a).any() and (c != a).any() and (b != c).any() and (b == a).mean() > 0.6
+    assert rooms_layer.made_here({"made_on": socket.gethostname()})
+    assert not rooms_layer.made_here({"made_on": "someones-mac"}) and not rooms_layer.made_here({"size": 512})
+    assert rooms_layer.made_here({"size": 384})
+
+
+def test_family_clips_get_their_own_mistakes_and_are_never_filtered():
+    import numpy as np
+    eng, clock, duet, audio = duet_engine()
+    g = duet.glitch
+    clip = [np.full((36, 64, 3), 120, np.uint8) for _ in range(4)]
+    g.clips = [list(clip)]
+    got = g.take_clip()
+    assert got and all((f != clip[0]).any() for f in got)
+    assert all((f == got[0]).all() for f in got)          # one plan per showing: the same mistakes all through
+    assert not hasattr(g, "made_here_only")                # the Pi-made rule is for rooms, not the family clips
+
+
+def test_dark_face_comes_often_and_stays_long():
+    import random
+    from showengine import rooms_layer
+    df = rooms_layer.DarkFace(random.Random(5))
+    lv = [df.level(t) for t in range(0, 4 * 3600, 2)]
+    on = sum(1 for x in lv if x > 0.05) / len(lv)
+    assert on > 0.4 and df.n >= 8                         # often, and for minutes
+    eng, clock, duet, audio = duet_engine()
+    assert duet.darkface is not None
+def test_visits_leave_haunts_the_dream_returns_to(tmp_path):
+    import random
+    import numpy as np
+    from showengine import mood as M
+    mf = str(tmp_path / "mood.json")
+    eng, _, duet, _ = duet_engine(mood_file=mf)
+    assert duet.haunts == []
+    duet._entry = {k: duet.mood[k] for k in ("dark", "pace", "warm", "glitch")}
+    duet.mood["warm"] = max(0.0, duet.mood["warm"] - 0.3)
+    duet._digest()
+    assert len(duet.haunts) == 1
+    eng2, _, duet2, _ = duet_engine(mood_file=mf)
+    assert [h[0] for h in duet2.haunts] == [h[0] for h in duet.haunts]      # kept through a restart
+    hs = []
+    for i in range(10):
+        hs = M.add_haunt(hs, 0.1 * i, random.Random(i))
+    assert len(hs) == M.HAUNTS_MAX and min(h[1] for h in hs) >= 0.4       # the faintest are forgotten
+    # with a strong pull the wander stays near its haunt
+    d = Dreamer(FakeDec(), 8.0, seed=3)
+    d.haunts, d.pull = ((12345, 1.0),), 1.0
+    d._haunt_home()
+    home = d.walk.home.copy()
+    far = Dreamer(FakeDec(), 8.0, seed=3)
+    far.walk.home = home
+    for _ in range(400):
+        d.make(0.25)
+        far.make(0.25)
+    assert np.linalg.norm(d.walk.u - home) < np.linalg.norm(far.walk.u - home)
+
+
+def test_alone_it_thinks_privately_and_never_says_it(tmp_path):
+    from showengine import talk
+    mf = str(tmp_path / "mood.json")
+    eng, _, duet, audio = duet_engine(mood_file=mf, muse_every_s=600, muse_after_s=120, poem_every_s=[0, 0])
+    asked = []
+    duet.words.muse = lambda *a, **k: asked.append(a)
+    duet.attention = 0.0
+    duet._muse(1000.0)
+    assert not asked                                  # only after the room has been empty a while
+    duet._muse(1130.0)
+    assert len(asked) == 1
+    duet._muse(1200.0)
+    assert len(asked) == 1                            # and not again for ten minutes
+    duet.words.thought = "i wonder where the warm one went."
+    duet._muse(1210.0)
+    assert duet.mood["mind"] == "i wonder where the warm one went."
+    assert duet.haunts                                 # the thought became a place in the dream
+    assert not any("warm one" in s for s in audio.said)   # never said
+    eng2, _, duet2, _ = duet_engine(mood_file=mf)
+    assert duet2.thoughts[-1] == "i wonder where the warm one went."
+    # a thought that talks about the machinery is dropped
+    duet2.words.thought = "the camera recorded you."
+    duet2.attention = 0.0
+    duet2._muse(5.0)
+    assert duet2.mood["mind"] == "i wonder where the warm one went."
+
+
+
+def test_thoughts_about_people_it_saw_never_reach_a_poem(tmp_path):
+    root = tmp_path / "ij"
+    eng, _, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), muse_after_s=0, muse_every_s=1,
+                                      poem_every_s=[0, 0])
+    from showengine.remember import People, Seen
+    duet.people = People({"dir": str(root / "people")})
+    duet.seen_store = Seen({"enabled": True}, duet.people)
+    duet.seen({"text": "black coat, short bleached hair", "expression": "smiling"})
+    assert duet.seen_store.recent(3) == ["black coat, short bleached hair"]
+    got = {}
+    duet.words.muse = lambda *a, **k: got.update(seen=k.get("seen"))
+    duet.rng.random = lambda: 0.1                            # this time it thinks about who it saw
+    duet.attention = 0.0
+    duet._muse(10.0)
+    duet._muse(20.0)
+    assert got["seen"] == ["black coat, short bleached hair"]
+    duet.words.thought, duet.words.thought_drew_on_seen = "the bleached one stood like a match.", True
+    duet._muse(21.0)
+    assert duet.mood["mind"] == "the bleached one stood like a match."    # it colours how it talks
+    assert duet.thoughts == []                               # but is not kept, and poems only get these
+    assert not audio.said
+
+
+def test_a_poem_line_can_surface_faintly_on_one_screen(tmp_path):
+    import os
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    import pygame
+    pygame.init()
+    eng, _, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"))
+    duet._recite(["the night has a long back", "they were light"], 10.0)
+    assert duet._shown_line is None                          # off unless switched on
+    duet.poem_on_screen = 1.0
+    duet._recite(["a coat still warm", "from no one"], 20.0)
+    p = duet._shown_line
+    assert p and p["text"] in ("a coat still warm", "from no one") and p["screen"] in ("wall", "tv")
+    surf = pygame.Surface((960, 540))
+    other = "tv" if p["screen"] == "wall" else "wall"
+    duet.attention = 0.0
+    duet._draw_poem_line(surf, p["t"] + 6.0, other)
+    lit = lambda: int((pygame.surfarray.array3d(surf).sum(axis=2) > 0).sum())
+    assert lit() == 0
+    duet._draw_poem_line(surf, p["t"] + 6.0, p["screen"])
+    assert 0 < lit() < 960 * 540 * 0.05                      # faintly there, one line, not a block
+    duet._draw_poem_line(surf, p["t"] + 30.0, p["screen"])
+    assert duet._shown_line is None                          # and gone
+
+def test_the_empty_room_says_poems_at_fully_random_times(tmp_path):
+    eng, _, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), muse_after_s=120,
+                                      poems_dir=str(tmp_path / "poems"))
+    duet.used.add("anna lives by the river")             # a visitor's words in what it said: never sent to the poem
+    recited = []
+
+    def recite(*a, **k):
+        recited.append(k.get("avoid"))
+        duet.words.busy = True
+    duet.words.recite = recite
+    duet.words.muse = lambda *a, **k: None
+    duet.attention = 0.0
+    duet._muse(0.0)
+    duet._next_poem = 5.0
+    duet._muse(5.0)
+    assert len(recited) == 1 and recited[0] == []         # nothing it said to anyone goes into the poem prompt
+    duet._muse(6.0)
+    assert len(recited) == 1                               # one at a time: it waits for this one
+    duet.words.busy = False
+    duet.words.poem = ["the night has a long back", "i carried someone up the stairs", "they were light"]
+    duet._muse(7.0)
+    assert audio.said[-1] == "the night has a long back. i carried someone up the stairs. they were light."
+    assert duet.caption != audio.said[-1]               # spoken, not written over the colours
+    assert duet._next_poem >= duet._spoke_until          # the next never starts on top of its voice
+    import glob
+    kept = open(glob.glob(str(tmp_path / "poems" / "*.txt"))[0]).read()
+    assert "i carried someone up the stairs\nthey were light" in kept   # kept, as the poem it was
+    for poem, ok in ((["the cage went out to look for a bird"], True),        # one line is a poem too
+                     (["the night has a long back", "a new line"], False),   # said before: not again
+                     (["the camera saw you", "and kept you"], False)):        # machinery: never
+        n = len(audio.said)
+        duet._recite(poem, 100.0)
+        assert (len(audio.said) == n + 1) == ok
+    duet.words.poem = ["for the empty room", "only"]
+    duet.attention = 0.9                                # someone came in before it was said
+    duet._muse(200.0)
+    duet.attention = 0.0
+    duet._muse(201.0)
+    assert not any("empty room" in x for x in audio.said)
+    # fully random: gaps from under a second to hours, and hours that hold none or very many
+    rng_gaps = [duet._poem_gap(t * 30.0) for t in range(20000)]
+    assert min(rng_gaps) < 1.0 and max(rng_gaps) > 3 * 3600
+    t, per_hour, n = 0.0, {}, 0
+    while t < 400 * 3600:
+        t += duet._poem_gap(t) + 4.0                     # 4 s for the voice
+        per_hour[int(t // 3600)] = per_hour.get(int(t // 3600), 0) + 1
+    counts = [per_hour.get(h, 0) for h in range(399)]
+    assert min(counts) == 0 and max(counts) > 60
+
+
+
+def test_what_the_eyes_describe_never_reaches_the_log(caplog):
+    import logging
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange")
+    with caplog.at_level(logging.INFO):
+        eng._on_control({"cmd": "seen", "arg": {"text": "a tall woman in a red coat", "expression": "tired"}}, clock.t)
+        eng._on_control({"cmd": "recognised", "arg": "anna"}, clock.t)
+        eng._on_control({"cmd": "volume", "arg": 0.5}, clock.t)
+    out = caplog.text
+    assert "red coat" not in out and "tired" not in out and "anna" not in out
+    assert "control: seen" in out and "control: volume 0.5" in out
+
+
+def test_room_layers_overdub_and_wish_tints(tmp_path):
+    import numpy as np, pygame
+    from showengine import rooms_layer
+    eng, clock, duet, audio = duet_engine()
+    m = duet.material
+    for i in range(5):
+        p = str(tmp_path / f"r{i}.png")
+        pygame.image.save(pygame.surfarray.make_surface(np.full((64, 36, 3), 40 * i, np.uint8)), p)
+        m._show_room(p)
+    assert len(m.layers) == m.max_layers == 1 and len(m.leaving) == 4   # one image; the others morph away
+    assert all(0 <= a <= 1 for _, a in m.room_layers())
+    surf = pygame.Surface((320, 180))
+    duet.draw_wall(surf, clock.now() if hasattr(clock, "now") else 0.0)
+    w = rooms_layer.Wish(str(tmp_path / "w.json"))
+    assert rooms_layer.wish_tint(w) is None
+    w.tags["palettes"] = {"rose": 2.0}
+    t = rooms_layer.wish_tint(w)
+    assert t[0] > t[1]
+
+
+def test_one_look_is_one_image_slow_and_monochrome():
+    import numpy as np
+    from showengine import rooms_layer
+    eng, clock, duet, audio = duet_engine()
+    assert duet.one and duet.glitch.rate == 0.0 and duet.material.max_layers == 1
+    a = np.random.default_rng(2).integers(0, 255, (40, 60, 3)).astype(np.uint8)
+    m = rooms_layer.duotone(a, (200, 60, 120), 1.0)
+    spread = m.astype(int).std(axis=(0, 1))
+    assert m.shape == a.shape and (m[..., 0] >= m[..., 1]).mean() > 0.9   # one hue, its light and dark
+    assert duet._hue(0.0) and len(duet._hue(0.0)) == 3
+
+
+def _taking(words="i am anna and i came by train", back="anna. where did the train leave from?"):
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange", turn_taking=True)
+    duet.words.greetings = lambda avoid=None: None
+    asked = []
+
+    def reply(pairs, about="", avoid=None, learn=None, dialogue=None, limit=0):
+        asked.append((list(dialogue or []), limit))
+        duet.words.said_back = back
+        return True
+    duet.words.reply = reply
+    duet.words.cancel = lambda: asked.append("cancel")
+    duet.hearing.available = lambda: True
+    duet.hearing.listen = lambda secs, done: done(words) or True
+    return eng, clock, duet, audio, asked
+
+
+def test_turn_taking_it_answers_only_when_they_have_finished():
+    eng, clock, duet, audio, asked = _taking()
+    run(eng, clock, 30, HERE_DATA)
+    eng.control_hooks["hello"]()
+    run(eng, clock, 8, HERE_DATA)
+    assert audio.said == [] and eng.state["mouth"] == "listen"     # no opener was ready: it turns to them and listens
+    run(eng, clock, 3, SPEAKS)
+    assert audio.said == []                                        # they are speaking: never over them
+    run(eng, clock, 1.0, HERE_DATA)
+    assert audio.said == [] and asked                              # a short pause: it thinks, it does not speak yet
+    run(eng, clock, 4, HERE_DATA)
+    assert audio.said == ["anna. where did the train leave from?"]
+    said, limit = asked[0]
+    assert said[-1] == ("person", "i am anna and i came by train") and 6 <= limit <= 25
+    assert "i am anna" not in repr(eng.state)                      # their words never go out with the state
+    run(eng, clock, 60, HERE_DATA)
+    assert len(audio.said) <= 2                                    # a long quiet: at most one new question, no remark
+
+
+def test_turn_taking_when_they_go_on_the_answer_is_made_again_and_nothing_is_said_between():
+    eng, clock, duet, audio, asked = _taking()
+    run(eng, clock, 30, HERE_DATA)
+    eng.control_hooks["hello"]()
+    run(eng, clock, 8, HERE_DATA)
+    run(eng, clock, 2, SPEAKS)
+    run(eng, clock, 1.0, HERE_DATA)                                # a breath
+    run(eng, clock, 2, SPEAKS)                                     # ... and they go on
+    assert audio.said == []
+    run(eng, clock, 5, HERE_DATA)
+    assert audio.said == ["anna. where did the train leave from?"] and len([a for a in asked if a != "cancel"]) >= 2
+    assert duet.turns == 1                                         # one turn of theirs, however many breaths
+    duet._forget()
+    assert duet.taker.dialogue == [] and duet.profile == []
+
+
+def test_turn_taking_stays_silent_when_they_are_not_turned_to_it_or_nothing_good_comes():
+    eng, clock, duet, audio, asked = _taking(back="")
+    run(eng, clock, 30, HERE_DATA)
+    eng.control_hooks["hello"]()
+    run(eng, clock, 8, HERE_DATA)
+    run(eng, clock, 3, SPEAKS)
+    run(eng, clock, 20, HERE_DATA)
+    assert audio.said == []                                        # the model gave nothing: silence, an open ear
+    eng, clock, duet, audio, asked = _taking()
+    run(eng, clock, 30, HERE_DATA)
+    eng.control_hooks["hello"]()
+    eng.control_hooks["seen"]({"text": "two people", "people_count": 2, "facing": 0.1})
+    run(eng, clock, 8, HERE_DATA)
+    run(eng, clock, 3, SPEAKS)
+    run(eng, clock, 10, HERE_DATA)
+    assert audio.said == []                                        # they are turned away from it: it does not speak
+
+
+def test_recognised_says_hi_and_the_name_at_once_even_when_the_model_is_busy_or_a_hello_came_first(tmp_path, monkeypatch):
+    guest_dir(tmp_path, monkeypatch)
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange")
+    duet.words.greetings = lambda avoid=None: None
+    duet.words.welcome = lambda name, about="", avoid=None: False          # the model is busy with something else
+    run(eng, clock, 20, EMPTY)
+    eng.control_hooks["recognised"]("kim")
+    run(eng, clock, 3, EMPTY)
+    assert audio.said == ["hi, kim."] and duet.fork == "vetted"
+    run(eng, clock, 300, EMPTY)                                              # gone; and back another time
+    assert duet.tv == "flow"
+    eng.control_hooks["hello"]()                                             # this time a hello comes first
+    run(eng, clock, 6, HERE_DATA)
+    assert duet.tv != "flow" and duet.fork == "stranger"
+    eng.control_hooks["recognised"]("kim")                                   # ... and then it sees who it is
+    run(eng, clock, 2, HERE_DATA)
+    assert audio.said == ["hi, kim.", "hi, kim."] and duet.fork == "vetted"
+
+
+def test_someone_sitting_still_and_quiet_is_not_dropped():
+    eng, clock, duet, audio = duet_engine(guest="", still_grace_s=90)
+    run(eng, clock, 30, HERE_DATA)
+    assert eng.presence.present
+    run(eng, clock, 60, EMPTY)                                               # a minute without moving or speaking
+    assert eng.presence.present
+    run(eng, clock, 60, EMPTY)
+    assert not eng.presence.present                                          # really gone: it lets go
+
+
+def test_the_local_model_is_asked_over_plain_http_and_an_answer_can_be_cancelled():
+    import http.server
+    import json as J
+    import threading
+    import time as T
+    from showengine.duet import LiveWords
+    got = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = J.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            got.append((self.path, body))
+            if "slow" in body["messages"][-1]["content"]:
+                T.sleep(1.0)
+            out = J.dumps({"choices": [{"message": {"content": "Anna. Where did you come from?"}}]}).encode()
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        w = LiveWords("http://127.0.0.1:%d/v1/chat/completions" % srv.server_address[1])
+        assert w.reply([], dialogue=[("room", "who are you?"), ("person", "i am anna")], limit=8) is True
+        t0 = T.time()
+        while w.busy and T.time() - t0 < 5:
+            T.sleep(0.01)
+        assert w.said_back == "anna. where did you come from?"
+        path, body = got[0]
+        assert path == "/v1/chat/completions" and body["cache_prompt"] is True
+        assert [m["role"] for m in body["messages"]] == ["system", "assistant", "user"]
+        assert body["messages"][0]["content"].startswith(LiveWords.REPLY) and "at most 8 words" in body["messages"][0]["content"]
+        w.said_back = None
+        assert w.reply([], dialogue=[("person", "slow")]) is True
+        T.sleep(0.2)
+        w.cancel()                                             # they went on talking
+        t0 = T.time()
+        while w.busy and T.time() - t0 < 5:
+            T.sleep(0.01)
+        assert not w.busy and w.said_back is None
+    finally:
+        srv.shutdown()
+
+
+def test_turn_taking_comes_on_by_itself_only_when_the_ears_have_their_speech_detector():
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange", turn_taking="auto")
+    run(eng, clock, 5, EMPTY)
+    assert duet.turn_taking is False                           # an ij-room without the detector: the older way
+    duet.hearing.room.connected = duet.hearing.room.vad = True
+    run(eng, clock, 1, EMPTY)
+    assert duet.turn_taking is True and eng.state["mouth"] == "listen"
+    eng.control_hooks["hello"]()
+    run(eng, clock, 6, HERE_DATA)
+    duet.hearing.room.connected = False                        # the ears drop out in the middle of a conversation
+    run(eng, clock, 2, HERE_DATA)
+    assert duet.turn_taking is True                            # not switched halfway
+
+
+
+
+def test_a_guest_file_feeds_the_questions(tmp_path, monkeypatch):
+    """A named guest: the room leans toward their own public words at once, and where it already
+    holds the bare answer it asks what is behind it (infinite_jest/personal: Talk.meet)."""
+    import json as J
+    from showengine import duet as D
+    root = tmp_path / "share" / "guests" / "mara"
+    root.mkdir(parents=True)
+    (root / "guest.json").write_text(J.dumps({
+        "name": "Mara Example", "name_spoken": "Mara", "delete_after": "2099-01-01",
+        "facts": [{"text": "Mara Example was born in Bergen", "year": 2026, "source": "x"}],
+        "quotes": [{"text": "I keep coming back to the cold sea at night", "year": 2026, "source": "y"}]}))
+    monkeypatch.setattr(D, "guest_roots", lambda: (str(root.parent),))
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange")
+    if duet.personal is None or not hasattr(duet.personal, "meet"):
+        pytest.skip("the question list of this kit has no meet()")
+    run(eng, clock, 20, EMPTY)
+    duet.words.welcome = lambda name, about="", avoid=None: None
+    eng.control_hooks["recognised"]("mara")
+    assert duet.personal.known == {"name": "mara"} and "sea" in duet.motifs
+    assert "Bergen" in duet.personal.about["journey_began"]
+    assert duet._bend["tone"] < 0                             # cold, night: a little darker before a word is said
+    run(eng, clock, 200, EMPTY)                               # they go: nothing of the file stays in the talk
+    assert duet.personal.about == {} and duet.motifs == []

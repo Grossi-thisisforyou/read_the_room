@@ -123,7 +123,9 @@ After=local-fs.target
 User=$WHO
 ExecStart=/usr/local/bin/ij-llama-server -m $Q --host 127.0.0.1 --port 8080 -t 2 -c 2048 --no-webui
 Nice=10
-CPUAffinity=2 3
+# the core plan (Baby, 2026-12-01, soft walls): core 0 is the show's; this may use the other three
+CPUAffinity=1 2 3
+CPUWeight=100
 Restart=on-failure
 RestartSec=20
 [Install]
@@ -133,6 +135,12 @@ EOF
   say "words: on (local Qwen)"
 else
   say "words: off (no language model yet; the TV uses the guest file's lines)"
+fi
+# the show itself gets the processor first, whatever else is busy
+if systemctl cat infinite-jest.service >/dev/null 2>&1; then
+  mkdir -p /etc/systemd/system/infinite-jest.service.d
+  printf '[Service]\nCPUWeight=300\n' > /etc/systemd/system/infinite-jest.service.d/core-plan.conf
+  systemctl daemon-reload
 fi
 if [[ -x /usr/local/bin/ij-sd && -n $SDM ]]; then
   TAESD=""; [[ -s $H/sd-models/taesd.safetensors ]] && TAESD="-- --taesd $H/sd-models/taesd.safetensors"
@@ -144,11 +152,13 @@ After=local-fs.target
 [Service]
 User=$WHO
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 $GEN --anytime --theme mix --steps 1 --width 384 --height 384 --threads 2 --nice 15 --max-per-hook 80 --abort-after 900 --sd-bin /usr/local/bin/ij-sd --model $SDM $TAESD
+ExecStart=/usr/bin/python3 $GEN --anytime --theme mix --steps 1 --width 384 --height 384 --threads 1 --nice 15 --max-per-hook 80 --abort-after 900 --sd-bin /usr/local/bin/ij-sd --model $SDM $TAESD
 Nice=15
+# the core plan (Baby, 2026-12-01): no hard cap, about one core, it yields to everything else and
+# never touches core 0 (the show's). IJ_PAINT_CPU=60 (percent) in the environment still caps it.
 CPUWeight=20
-# half speed: one core's worth for two threads, so it keeps painting without heating the Pi
-CPUQuota=${IJ_PAINT_CPU:-100}%
+CPUAffinity=1 2 3
+${IJ_PAINT_CPU:+CPUQuota=${IJ_PAINT_CPU}%}
 IOSchedulingClass=idle
 Restart=on-failure
 RestartSec=60

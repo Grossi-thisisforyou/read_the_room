@@ -200,7 +200,7 @@ class Runner:
             engine.state_hooks.append(self.duet.update)
             d = self.cfg.get("duet") if isinstance(self.cfg.get("duet"), dict) else {}
             if self.cfg["display"].get("enabled", True):
-                self.screen2 = WallScreen(self.duet, int(d.get("wall_display", 1)), float(d.get("wall_screen_fps", 30)))
+                self.screen2 = WallScreen(self.duet, int(d.get("wall_display", 1)), float(d.get("wall_screen_fps", 15)))
             engine.extra_status = self.duet.status
             self.duet.start()
         hub = Hub(engine, self.cfg)
@@ -219,6 +219,10 @@ class Runner:
             log.info("simulating visitors")
 
         fps = float(self.cfg["display"].get("fps", 30))
+        dcfg = self.cfg.get("duet", {}) if isinstance(self.cfg.get("duet"), dict) else {}
+        self._tv_scale = min(1.0, max(0.25, float(dcfg.get("tv_scale", 0.5))))
+        self._tv_fps = max(2.0, float(dcfg.get("tv_fps", 12.0)))
+        self._tv_next, self._tv_small = 0.0, None
         last = time.monotonic()
         frames, fps_t, dog_t = 0, last, 0.0
         self._next_display_try = last + self.display_retry
@@ -239,16 +243,32 @@ class Runner:
                 if self.screen is not None:
                     try:
                         self._events(engine)
+                        drew = True
                         if engine.blackout:
                             self.screen.fill((0, 0, 0))
                         elif self.duet is not None:
-                            wall_here = self.screen2 is None or self.screen2.failed
-                            self.duet.draw_tv(self.screen, now, wall_here=wall_here)
+                            # the TV picture is made at half size and enlarged once, a dozen times a
+                            # second (2026-12-01: drawing it full size took 90 to 100 ms a loop on the Pi
+                            # and held everything else to 7 loops a second)
+                            drew = now >= self._tv_next
+                            if drew:
+                                self._tv_next = now + 1.0 / self._tv_fps
+                                wall_here = self.screen2 is None or self.screen2.failed
+                                full = self.screen.get_size()
+                                small = (max(320, int(full[0] * self._tv_scale)), max(180, int(full[1] * self._tv_scale)))
+                                if self._tv_scale >= 0.999:
+                                    self.duet.draw_tv(self.screen, now, wall_here=wall_here)
+                                else:
+                                    if self._tv_small is None or self._tv_small.get_size() != small:
+                                        self._tv_small = pygame.Surface(small)
+                                    self.duet.draw_tv(self._tv_small, now, wall_here=wall_here)
+                                    pygame.transform.smoothscale(self._tv_small, full, self.screen)
                         elif engine.visuals is not None:
                             plugins.call(engine.visuals, "render", self.screen, dt)
                         if self.debug:
                             self._overlay(engine, hub)
-                        pygame.display.flip()
+                        if drew or self.debug:
+                            pygame.display.flip()
                     except pygame.error as e:
                         self._lost_display(str(e))
                     if self.screen2 is not None and self.screen is not None:
