@@ -1,0 +1,51 @@
+{
+  "note": "Things the room wants to learn, not lines to speak. 'seeds' show the local model the kind of question; it must phrase its own, in the person's language and tone, and never reuse a sentence. Depth 0 comes right after the hello; depth 4 only once the person has opened up.",
+  "intents": [
+    {"id": "name_meaning", "depth": 0, "learn": "what their name means and how they carry it", "feeds": ["words", "image"],
+     "seeds": ["What does your name mean?", "Who gave you that name?", "Is there a story in your name?"]},
+    {"id": "name_called", "depth": 0, "learn": "what the people close to them call them", "feeds": ["words"],
+     "seeds": ["What do the people who love you call you?", "Is that the name you answer to at home?"]},
+    {"id": "arrival_today", "depth": 0, "learn": "what state they walk in with", "feeds": ["mood", "music"],
+     "seeds": ["What did you leave behind to come in here?", "What was the last thing you looked at before this room?"]},
+
+    {"id": "journey_began", "depth": 1, "learn": "the place and moment they count as their beginning", "feeds": ["image"],
+     "seeds": ["Where did your journey begin?", "Where does your story start, if you had to pick a place?"]},
+    {"id": "place_return", "depth": 1, "learn": "a place that holds them", "feeds": ["image", "music"],
+     "seeds": ["Is there a place you keep going back to?", "Where do you go in your head when it gets loud?"]},
+    {"id": "first_room", "depth": 1, "learn": "an early sensory memory", "feeds": ["image"],
+     "seeds": ["What is the first room you remember?", "What did the light look like where you grew up?"]},
+    {"id": "who_taught", "depth": 1, "learn": "someone who formed them", "feeds": ["words"],
+     "seeds": ["Who taught you how to look at things?", "Whose voice do you still hear when you decide something?"]},
+
+    {"id": "every_day", "depth": 2, "learn": "what occupies them now", "feeds": ["words", "mood"],
+     "seeds": ["What do you think about every day these days?", "What keeps coming back to you this week?"]},
+    {"id": "phase", "depth": 2, "learn": "how they see this stretch of life", "feeds": ["mood", "music"],
+     "seeds": ["What phase of life are you in?", "If this year were a season, which one?"]},
+    {"id": "waiting_for", "depth": 2, "learn": "what they hope or dread", "feeds": ["mood", "words"],
+     "seeds": ["What are you waiting for?", "What would have to happen for you to say: now it starts?"]},
+    {"id": "unwatched", "depth": 2, "learn": "what they do for themselves alone", "feeds": ["image"],
+     "seeds": ["What do you do when nobody is watching?", "What do you never get tired of?"]},
+    {"id": "changed", "depth": 2, "learn": "a recent turn", "feeds": ["words"],
+     "seeds": ["What changed for you lately?", "What did you stop doing this year?"]},
+
+    {"id": "fav_artwork", "depth": 3, "learn": "an image they love and why", "feeds": ["image"],
+     "seeds": ["What is your favourite art work?", "Which picture would you steal if you could?"]},
+    {"id": "fav_book", "depth": 3, "learn": "a book or sentence that stayed", "feeds": ["words"],
+     "seeds": ["Which book stayed with you?", "Is there a sentence you carry around?"]},
+    {"id": "fav_music", "depth": 3, "learn": "the music that moves them", "feeds": ["music"],
+     "seeds": ["What music do you never skip?", "What do you listen to when you are alone at night?"]},
+    {"id": "image_stayed", "depth": 3, "learn": "something seen that will not leave", "feeds": ["image"],
+     "seeds": ["What is something you saw once and never forgot?"]},
+
+    {"id": "loss", "depth": 4, "learn": "what loss is to them", "feeds": ["image", "music", "mood"],
+     "seeds": ["What is loss for you?", "What do you miss that is not coming back?"]},
+    {"id": "bliss", "depth": 4, "learn": "what bliss is to them", "feeds": ["image", "music", "mood"],
+     "seeds": ["What is bliss?", "When were you last completely where you were?"]},
+    {"id": "good_cry", "depth": 4, "learn": "what last moved them to tears", "feeds": ["mood", "words"],
+     "seeds": ["When was the last time you had a good cry?", "What undid you last?"]},
+    {"id": "unsaid", "depth": 4, "learn": "something they have not said aloud", "feeds": ["words"],
+     "seeds": ["What would you say to someone who is no longer here?", "What have you not told anyone yet?"]},
+    {"id": "keep", "depth": 4, "learn": "what they would hold on to", "feeds": ["image", "words"],
+     "seeds": ["If you could keep one hour of your life, which one?"]}
+  ]
+}
