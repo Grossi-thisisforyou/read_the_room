@@ -142,7 +142,8 @@ class Talk:
 
     def __init__(self, seed=None, path=None, known=None):
         with open(path or os.path.join(_HERE, "questions.json"), encoding="utf-8") as f:
-            self.intents = json.load(f)["intents"]
+            data = json.load(f)
+        self.intents, self.chat = data["intents"], data.get("chat") or []
         self.rng = random.Random(seed)
         self.reset()
         self.known = known or {}        # from a guest file: e.g. {"name": "..."}; never mentioned as a source
@@ -151,7 +152,10 @@ class Talk:
         """Call when the visitor leaves. Their words, and anything from their file, are gone after this."""
         self.used, self.heard, self.open, self.depth, self.closed = set(), [], 0, 0, set()
         self.at_depth, self.deep_run = 0, 0
+        self.beats, self.beat_kind, self.chats, self.last_chat = 0, None, 0, None   # ordinary talk owed before the next question
+        self.lead, self.chat_run, self.then = {}, 0, None               # talk owed before the first question of a deeper level
         self.known, self.about = {}, {}
+        self.first_question = None
 
     def meet(self, guest):
         """A booked guest with a file walks in. The same conversation, but the room does not ask for
@@ -183,21 +187,61 @@ class Talk:
     # -- what to ask -------------------------------------------------------
     def next(self):
         """An intent to ask about now, or None when it is better to say nothing and let the show speak."""
+        if self.beats > 0 and self.chat and self.chat_run < 2:
+            self.beats -= 1
+            return self._chat()                         # some ordinary talk first: it is company, not an interview
+        self.beats = 0
         pool = [i for i in self.intents if i["id"] not in self.used and i["depth"] <= self.depth
                 and i["depth"] not in self.closed]
         if not pool:
             return None
+        if self.first_question:                         # right after the hello and the greeting: their name
+            want = [i for i in pool if i["id"] == self.first_question and not self.known.get("name")]
+            self.first_question = None
+            if want:
+                self.used.add(want[0]["id"])
+                self.at_depth += 1
+                self.chat_run = 0
+                return want[0]
         depths = sorted({i["depth"] for i in pool})
         if self.deep_run >= 2 and len(depths) > 1 and depths[-1] == MAX_DEPTH:
             depths = depths[:-1]                        # never a third heavy question in a row: come up for air
         d = depths[-1]
         if len(depths) > 1 and self.rng.random() < 0.3:
             d = depths[-2]                              # it wanders; it does not climb a ladder
+        if self.then in depths:
+            d = self.then                               # the talk was the way in: now the question it led to
+        if self.lead.get(d, 0) > self.chat_run and self.chat:
+            self.then = d
+            return self._chat()                         # never straight into a deeper level
+        self.lead.pop(d, None)
+        self.then = None
         pick = self.rng.choice([i for i in pool if i["depth"] == d])
         self.deep_run = self.deep_run + 1 if d == MAX_DEPTH else 0
         self.used.add(pick["id"])
-        self.at_depth += 1
+        self.at_depth += 1 if d == self.depth else 0    # only questions at this level count toward the next one
+        self.chat_run = 0
         return self._behind(pick)
+
+    def _chat(self):
+        """A turn of ordinary warm talk. A kind, never a line: the model words it from what was just said."""
+        kinds = {c["kind"]: c for c in self.chat}
+        kind, self.beat_kind = self.beat_kind, None
+        if kind not in kinds:
+            left = [k for k in kinds if k not in ("greet", "thanks", self.last_chat)] or list(kinds)
+            kind = self.rng.choice(left)
+        c = kinds[kind]
+        self.chats += 1
+        self.chat_run += 1
+        self.last_chat = kind
+        quiet = kind == "thanks"
+        return {"id": f"chat_{kind}_{self.chats}", "kind": "chat", "chat": kind, "depth": self.depth, "feeds": ["mood"],
+                "question": not quiet, "seeds": list(c["seeds"]),
+                "learn": c["do"] + ("" if quiet else ". If you ask anything, only something light and easy about this "
+                                    "moment; nothing about their past or their feelings yet")}
+
+    def _owe(self, n, kind=None):
+        self.beats, self.beat_kind = max(self.beats, n), kind or self.beat_kind
 
     def _behind(self, intent):
         """If the room already holds the bare answer, the thing to learn becomes what is behind it."""
@@ -215,6 +259,17 @@ class Talk:
         """Messages for the local model. It writes the question; the seeds only show the kind."""
         said = " / ".join(h["text"] for h in self.heard[-3:]) or "(nothing yet)"
         name = self.known.get("name", "")
+        if intent.get("kind") == "chat":
+            return [
+                {"role": "system", "content":
+                    "You are a room that enjoys the company of the person standing in it. This is ordinary warm talk "
+                    "between two who are getting to know each other, not a question round. Answer what they just said "
+                    "in one short line, in their language, in plain warm words. Never mention screens, cameras, files, "
+                    "data or how you work. Never comment on silence or short answers. Do not copy the examples."},
+                {"role": "user", "content":
+                    f"Now: {intent['learn']}.\nExamples of the kind: {' | '.join(intent['seeds'])}\n"
+                    f"Their name: {name or 'unknown'}.\nWhat they said so far: {said}\nYour one line:"},
+            ]
         return [
             {"role": "system", "content":
                 "You are a room that is curious about the person standing in it. Ask ONE short, open question, "
@@ -231,9 +286,18 @@ class Talk:
         """Take in an answer. Returns the nudges for the show (see feed)."""
         d = digest(answer)
         self.heard.append({"intent": intent["id"], "text": " ".join((answer or "").split())[:300]})
+        if intent.get("kind") == "chat":                # small talk builds a little trust and leans the mood; no more
+            self.open += min(1, d["opened"])
+            return {} if d["declined"] else feed({"feeds": ["mood"], "depth": 0}, d)
+        if intent["id"] == "hello":                     # they said who they are: be glad to meet them, then their name
+            self.first_question = "name_meaning"
+            self._owe(1, "greet")
+            self.open += d["opened"]
+            return feed(intent, d)
         if d["declined"] and intent["depth"] >= 2:
             self.closed.add(intent["depth"])           # they pulled back: leave that depth alone for good,
             self.closed.add(MAX_DEPTH)                 # and the heaviest questions with it
+            self._owe(1, "light")                      # and ease off with something light
             self.depth = max(0, intent["depth"] - 1)
         else:
             self.open += d["opened"]
@@ -244,4 +308,10 @@ class Talk:
                 nxt += 1
             if nxt <= MAX_DEPTH and self.at_depth >= (1 if nxt == 1 else 2) and self.open >= need[nxt] and (nxt < 4 or d["opened"] >= 2):
                 self.depth, self.at_depth = nxt, 0
+                self.lead[nxt] = 1 if nxt <= 2 else 2  # before anything deeper: some ordinary talk, more of it further down
+                self._owe(1)                           # and first of all a warm word for what they just gave
+        if intent["depth"] == MAX_DEPTH and not d["declined"]:
+            self._owe(1, "thanks")                     # a heavy answer is thanked and left to rest
+        elif not self.beats and self.rng.random() < 0.35:
+            self._owe(1)                               # and now and then in between
         return feed(intent, d)

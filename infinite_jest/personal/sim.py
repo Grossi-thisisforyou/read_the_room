@@ -19,7 +19,7 @@ PEOPLE = {
              2: ["I think about leaving my job every day, I am afraid and I hope at the same time."],
              3: ["A painting of a red room that I saw as a child, I dream of it still and I miss that museum."],
              4: ["Loss is the empty chair at the table in winter. I cried last week on the bridge, and I felt lighter after. And you?"]},
-    "brief": {0: ["Sam.", "Fine.", "Nothing."]},
+    "brief": {0: ["Sam.", "Fine.", "Nothing."], "chat": ["Hi.", "Yeah.", "Okay."]},
     "guarded": {0: ["It is just a name, my parents liked the sound of it I think.",
                     "I came from work, it was a loud day in the city and I ran here."],
                 1: ["I grew up in a flat above a bakery, I remember the warm smell in the stairs every morning. Why do you ask?"],
@@ -33,18 +33,24 @@ PEOPLE = {
 }
 
 
-def play(who, turns=14, seed=7, guest=None):
+CHAT = ["Nice to meet you too.", "Yes, it is cold out, I walked here along the river.", "Ha, thank you.", "It is quiet in here, I like it."]
+
+
+def play(who, turns=22, seed=7, guest=None):
     """Returns the visit as a list of steps: (depth, intent id, answer, nudges)."""
     says, t, at, out = PEOPLE[who], Talk(seed=seed), {}, []
     if guest:
         t.meet(guest)
+    if not guest:                       # a stranger says hello and who they are; the room has not asked anything yet
+        t.hear({"id": "hello", "depth": 0, "feeds": ["words", "mood"]}, says.get("hello", "Hi, I am Sam."))
     for _ in range(turns):
         i = t.next()
         if i is None:
             break                       # nothing left that fits: the room says nothing and lets the show speak
-        lines = says.get(i["depth"]) or says[max(k for k in says if k <= i["depth"])]
-        n = at.get(i["depth"], 0)
-        at[i["depth"]] = n + 1
+        key = "chat" if i.get("kind") == "chat" else i["depth"]
+        lines = says.get(key) or (CHAT if key == "chat" else says[max(k for k in says if k != "chat" and k <= key)])
+        n = at.get(key, 0)
+        at[key] = n + 1
         answer = lines[min(n, len(lines) - 1)]
         out.append((i["depth"], i["id"], answer, t.hear(i, answer)))
     return out, t
@@ -53,9 +59,9 @@ def play(who, turns=14, seed=7, guest=None):
 def main(argv):
     for who in (argv or list(PEOPLE)):
         steps, t = play(who)
-        print(f"\n== {who}: {len(steps)} questions, deepest {max(s[0] for s in steps)}, ends at depth {t.depth} ==")
+        print(f"\n== {who}: {len(steps)} turns, {sum(1 for x in steps if x[1].startswith('chat_'))} of them ordinary talk, deepest {max(s[0] for s in steps)}, ends at depth {t.depth} ==")
         for depth, iid, answer, nudge in steps:
-            print(f"  [{depth}] {iid}: \"{answer[:70]}\"")
+            print(f"  {'   ~' if iid.startswith('chat_') else f'[{depth}]'} {iid}: \"{answer[:70]}\"")
             for k, v in nudge.items():
                 print(f"        {k}: {v}")
 

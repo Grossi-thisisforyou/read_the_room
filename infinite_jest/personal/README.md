@@ -20,6 +20,19 @@ that depth is closed for the rest of the visit.
 Never three of the heaviest questions in a row, and it wanders between depths instead of climbing
 a ladder. Pulling back also closes the heaviest questions for that visit.
 
+## Ordinary talk between the questions
+
+The room is company, not an interview. After the hello it is first glad to meet the person, and
+only then asks about their name. Every time the talk goes a level deeper there is ordinary warm
+talk first (one turn before the lighter levels, two before the deepest ones): staying with what
+they said, giving a small thing of its own, something light about the evening. A heavy answer is
+thanked and left to rest. Someone who pulls back is met with something light. And now and then
+there is a turn of it in between. About four turns in ten are ordinary talk, never three in a row.
+
+These are kinds, not lines (`chat` in `questions.json`): `Talk.next()` returns them with
+`"kind": "chat"`, and the local model words each one fresh from what was just said. Small talk
+builds a little trust but never deepens the talk on its own.
+
 ## A guest with a file
 
 `Talk.meet(guest)` takes a guest file from the vetter. The conversation is the same one, with two

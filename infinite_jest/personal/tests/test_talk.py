@@ -6,12 +6,21 @@ OPEN = "I feel like my name is a promise my mother made, and I miss the house by
 SHORT = "Fine."
 
 
+def ask(t, small="Ha, yes."):
+    """The next real question; any ordinary talk on the way gets a small answer."""
+    i = t.next()
+    while i and i.get("kind") == "chat":
+        t.hear(i, small)
+        i = t.next()
+    return i
+
+
 class Depth(unittest.TestCase):
     def test_starts_at_the_name_and_never_repeats(self):
         t = Talk(seed=1)
         seen = []
         for _ in range(40):
-            i = t.next()
+            i = ask(t)
             if not i:
                 break
             seen.append(i["id"])
@@ -25,7 +34,7 @@ class Depth(unittest.TestCase):
         t = Talk(seed=2)
         depths = []
         for _ in range(40):
-            i = t.next()
+            i = ask(t)
             if not i:
                 break
             depths.append(i["depth"])
@@ -35,23 +44,23 @@ class Depth(unittest.TestCase):
     def test_deep_needs_an_open_last_answer(self):
         t = Talk(seed=3)
         while t.depth < 3:
-            i = t.next()
+            i = ask(t)
             t.hear(i, OPEN)
-        i = t.next()
+        i = ask(t)
         t.hear(i, "It was a book about a long winter that I read on the train to work.")
         self.assertEqual(t.depth, 3)
 
     def test_pulling_back_closes_that_depth(self):
         t = Talk(seed=4)
         while t.depth < 4:
-            t.hear(t.next(), OPEN)
-        i = t.next()
+            t.hear(ask(t), OPEN)
+        i = ask(t)
         while i["depth"] < 4:                             # it wanders, so the heavy one may not come at once
             t.hear(i, OPEN)
-            i = t.next()
+            i = ask(t)
         t.hear(i, "I'd rather not talk about that.")
         for _ in range(30):
-            j = t.next()
+            j = ask(t)
             if not j:
                 break
             self.assertLess(j["depth"], 4)
@@ -59,7 +68,7 @@ class Depth(unittest.TestCase):
 
     def test_reset_forgets_the_person(self):
         t = Talk(seed=5)
-        t.hear(t.next(), OPEN)
+        t.hear(ask(t), OPEN)
         t.reset()
         self.assertEqual((t.heard, t.open, t.depth, t.used), ([], 0, 0, set()))
 
@@ -108,10 +117,10 @@ class GuestFile(unittest.TestCase):
         t = Talk(seed=1)
         t.meet(GUEST)
         while t.depth < 1:
-            t.hear(t.next(), OPEN)
+            t.hear(ask(t), OPEN)
         got = {}
         for _ in range(6):
-            i = t.next()
+            i = ask(t)
             got[i["id"]] = i
             t.hear(i, SHORT)
         j = got["journey_began"]
@@ -142,7 +151,7 @@ class Pictures(unittest.TestCase):
         t = Talk(seed=9)
         depths = []
         for _ in range(21):
-            i = t.next()
+            i = ask(t)
             if not i:
                 break
             depths.append(i["depth"])
@@ -155,6 +164,65 @@ class Pictures(unittest.TestCase):
         self.assertNotIn("guess", m)
 
 
+class OrdinaryTalk(unittest.TestCase):
+    def test_after_the_hello_it_is_glad_to_meet_them_and_then_asks_about_the_name(self):
+        t = Talk(seed=1)
+        t.hear({"id": "hello", "depth": 0, "feeds": ["words", "mood"]}, "i am anna")
+        c = t.next()
+        self.assertEqual((c["kind"], c["chat"]), ("chat", "greet"))
+        t.hear(c, "nice to meet you too")
+        self.assertEqual(t.next()["id"], "name_meaning")
+
+    def test_there_is_ordinary_talk_before_every_deeper_level(self):
+        for seed in range(12):
+            t, top, since_chat = Talk(seed=seed), 0, 0
+            for _ in range(60):
+                i = t.next()
+                if not i:
+                    break
+                if i.get("kind") == "chat":
+                    since_chat = 0
+                    self.assertNotEqual(i["id"], None)
+                    t.hear(i, "Ha, yes.")
+                    continue
+                if i["depth"] > top:                      # the first question of a new level
+                    self.assertEqual(since_chat, 0, f"seed {seed}: went to depth {i['depth']} with no talk before")
+                    top = i["depth"]
+                since_chat += 1
+                t.hear(i, OPEN)
+            self.assertEqual(top, 4)
+
+    def test_talk_is_a_kind_not_a_line_and_asks_nothing_deep(self):
+        t = Talk(seed=2)
+        t.hear({"id": "hello", "depth": 0, "feeds": []}, "sam")
+        c = t.next()
+        m = t.prompt(c)
+        self.assertIn("not a question round", m[0]["content"])
+        self.assertIn("Do not copy the examples", m[0]["content"])
+        self.assertIn("nothing about their past", m[1]["content"])
+        self.assertNotIn("silence", m[1]["content"])
+        before = (t.depth, len(t.used))
+        t.hear(c, OPEN)                                   # however open, small talk alone never deepens it
+        self.assertEqual((t.depth, len(t.used)), before)
+
+    def test_a_heavy_answer_is_thanked_and_pulling_back_is_met_lightly(self):
+        t = Talk(seed=4)
+        i = ask(t)
+        while i["depth"] < 4:
+            t.hear(i, OPEN)
+            i = ask(t)
+        t.hear(i, OPEN)
+        c = t.next()
+        self.assertEqual((c["chat"], c["question"]), ("thanks", False))
+        t2 = Talk(seed=4)
+        j = ask(t2)
+        while j["depth"] < 2:
+            t2.hear(j, OPEN)
+            j = ask(t2)
+        t2.hear(j, "I'd rather not.")
+        self.assertEqual(t2.next()["chat"], "light")
+
+
 class MadeUpVisitors(unittest.TestCase):
     def test_each_kind_of_person_gets_a_different_visit(self):
         from infinite_jest.personal.sim import play
@@ -162,7 +230,7 @@ class MadeUpVisitors(unittest.TestCase):
         self.assertEqual(max(s[0] for s in opened), 4)
         brief, _ = play("brief")
         self.assertEqual(max(s[0] for s in brief), 0)
-        self.assertLessEqual(len(brief), 3)               # three small things, then the room lets the show speak
+        self.assertEqual(len([s for s in brief if not s[1].startswith("chat_")]), 3)   # three small things, then the show speaks
         guarded, g = play("guarded")
         self.assertIn(2, g.closed)
         self.assertNotIn(4, [s[0] for s in guarded])
