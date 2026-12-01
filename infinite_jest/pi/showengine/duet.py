@@ -3397,6 +3397,8 @@ class LiveWords:
                 conn.close()
             if gen != self._gen:                           # cancelled meanwhile: for too little, thrown away
                 return
+            if "<think>" in str(text):                     # a model that thinks out loud first: only what follows counts
+                text = re.sub(r"<think>.*?(</think>|$)", "", str(text), flags=re.S)
             if front == "poem":
                 try:
                     from .visit import visible_text

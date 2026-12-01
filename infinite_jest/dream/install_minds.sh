@@ -55,10 +55,42 @@ WantedBy=multi-user.target
 EOF
 }
 
-if [[ -n $BIG ]]; then
-  unit ij-words-big "the larger voice ($(basename "$BIG"))" "$BIG" 8083 3 0 250 4096
+answers() {         # does the model on this port load and give a real answer? (waits up to $2 seconds)
+  local port=$1 left=$2 out
+  while (( left > 0 )); do
+    if curl -fsS -m 3 "http://127.0.0.1:$port/health" >/dev/null 2>&1; then
+      out=$(curl -fsS -m 90 "http://127.0.0.1:$port/v1/chat/completions" -H 'Content-Type: application/json' \
+            -d '{"messages":[{"role":"user","content":"Say the word yes."}],"max_tokens":12}' 2>/dev/null)
+      # an answer with some text in it, and no thinking block left in it
+      if echo "$out" | grep -q '"content":"[^"]' && ! echo "$out" | grep -q '<think>'; then return 0; fi
+      return 1
+    fi
+    sleep 5; left=$(( left - 5 ))
+  done
+  return 1
+}
+start_big() {
+  unit ij-words-big "the larger voice ($(basename "$1"))" "$1" 8083 3 0 250 4096
   systemctl daemon-reload; systemctl enable ij-words-big.service >/dev/null 2>&1; systemctl restart ij-words-big.service
-  say "larger voice: on, port 8083 ($(basename "$BIG"))"
+}
+if [[ -n $BIG ]]; then
+  start_big "$BIG"
+  say "larger voice: starting $(basename "$BIG") on port 8083, asking it one thing (up to two minutes)..."
+  if answers 8083 120; then
+    say "larger voice: on, port 8083 ($(basename "$BIG")), and it answers"
+  else
+    # the program on the Pi may be too old for this model (Qwen3 needs a newer one): the next one down
+    ALT=$(pick "*qwen2.5-3b*.gguf" "*3b*instruct*.gguf")
+    if [[ -n $ALT && $ALT != "$BIG" ]]; then
+      say "!! $(basename "$BIG") did not load or did not answer properly; using $(basename "$ALT") instead"
+      BIG=$ALT; start_big "$BIG"
+      if answers 8083 120; then say "larger voice: on, port 8083 ($(basename "$BIG")), and it answers"
+      else say "!! $(basename "$BIG") does not answer either; larger voice off"; systemctl disable --now ij-words-big.service >/dev/null 2>&1; fi
+    else
+      say "!! $(basename "$BIG") did not load or answer, and there is no other model; larger voice off"
+      systemctl disable --now ij-words-big.service >/dev/null 2>&1
+    fi
+  fi
 else
   say "larger voice: no model file in ~/models yet (looked for qwen3-4b and qwen2.5-3b); the small one answers everything"
 fi
