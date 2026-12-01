@@ -29,9 +29,13 @@ That gap between the claim and the evidence is part of the piece.
 
 ## How the room profiles a visitor
 
-Two layers, both disclosed at booking.
+Originally two layers; since Dec 1, 2026 only the second, the live reading in the room.
 
-**Before the visit: research.** Booking requires agreeing to the Terms, which say the
+**Before the visit: dropped.** As of Dec 1, 2026 the piece does not research visitors
+before they come; it works only from what happens in the room. The paragraph below
+records the earlier plan.
+
+*Earlier plan:* booking required agreeing to the Terms, which say the
 visit is "personalised just for me, woven from my digital footprint". The limits, from
 Section 11 of the [terms](https://jasperengelhardt.com/terms.html):
 

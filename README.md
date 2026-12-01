@@ -1,7 +1,7 @@
 # INFINITE JEST
 
 **A performance installation by J R A. Room 401, The New School, 72 Fifth Avenue, New York.
-Dec 9 to Dec 22, 2026, 12:00 to 22:00, closed Saturdays.**
+Dec 9 to Dec 22, 2026, 5 to 10 PM, closed Saturdays.**
 Book at [jasperengelhardt.com/visit.html](https://jasperengelhardt.com/visit.html).
 
 *The best performance you have ever seen.*
@@ -42,8 +42,8 @@ One person at a time (the room counts if more come in). There is no fixed script
 
 ```
  mic ──► voice activity ─► speech to text ─┐
- camera ─► faces · expression · words ─────┼─► show engine ─┬─► TV (talk, faces, words) + voice
- guest file (public research, booking) ────┘   arc · mood    ├─► projector (dream wall)
+                                           ├─► show engine ─┬─► TV (talk, faces, words) + voice
+ camera ─► faces · expression · words ─────┘   arc · mood    ├─► projector (dream wall)
                                                 dials        └─► speaker (music)
  language models (talk, deeper voice, background mind) · painter · dream net
 ```
@@ -101,8 +101,8 @@ Older samples and stills: [docs/samples.md](docs/samples.md).
 
 As in the [terms](https://jasperengelhardt.com/terms.html):
 
-- Before a visit, the Pi searches the web for the guest's name and reads public material
-  only. The file stays on the Pi and is deleted on Dec 23, 2026.
+- The piece does not look anyone up before a visit. It works only from what happens in
+  the room.
 - In the room, speech is turned into text on the Pi; the sound is discarded at once.
   What you say is kept for your visit only, unless you agree out loud to be remembered.
 - The camera's view is described in words; no picture is stored. Faces are covered on
@@ -117,7 +117,7 @@ As in the [terms](https://jasperengelhardt.com/terms.html):
 |---|---|
 | [Technical breakdown](docs/technical.md) | Hardware, software, models |
 | [Room 401](docs/room-401.md) | Photos, floor plan |
-| [Research](docs/research.md) | Profiling from a digital footprint |
+| [Research](docs/research.md) | Background on personality profiling |
 | [The shell](docs/shell.md) | The 3D-printed stone case |
 | [Booking](docs/booking.md) | Sign-up page and terms |
 | [References](docs/references.md) | Sources and software |
