@@ -284,38 +284,56 @@ def made_here(side: dict) -> bool:
     return int(side.get("size") or 0) == 384
 
 
-def mistake(a: np.ndarray, rng: random.Random) -> np.ndarray:
-    """Baby, 2026-12-01: the same image is never shown twice. Each showing gets one to three small
-    mistakes: a row of pixels broken to one colour channel, a patch gone soft, a band slipped
-    sideways, a dead block. Returns a new array."""
-    a = np.array(a, copy=True)
-    h, w = a.shape[:2]
+def mistake_plan(h: int, w: int, rng: random.Random) -> list:
+    """One to three small mistakes for one showing, placed once (a clip keeps its mistakes for
+    as long as it plays, the next showing gets new ones)."""
+    plan = []
     for _ in range(rng.randint(1, 3)):
         kind = rng.choice(("row", "row", "blur", "slip", "dead"))
-        if kind == "row":                                   # one row (or a few) only green, or one channel
-            y, n = rng.randrange(h), rng.choice((1, 1, 2, 3))
-            ch = rng.choice((1, 1, 0, 2))
+        if kind == "row":                                  # a row (or a few) broken to one channel, mostly green
+            plan.append(("row", rng.randrange(h), rng.choice((1, 1, 2, 3)), rng.choice((1, 1, 0, 2))))
+        elif kind == "blur":                               # an area gone soft
+            bw, bh = rng.randint(max(2, w // 10), max(3, w // 3)), rng.randint(max(2, h // 10), max(3, h // 3))
+            plan.append(("blur", rng.randrange(0, max(1, w - bw)), rng.randrange(0, max(1, h - bh)), bw, bh))
+        elif kind == "slip":                               # a band slipped sideways
+            plan.append(("slip", rng.randrange(h), rng.randint(2, max(3, h // 40)), rng.randint(-w // 12, w // 12)))
+        else:                                              # a small dead block
+            bw, bh = rng.randint(4, max(5, w // 30)), rng.randint(4, max(5, h // 30))
+            plan.append(("dead", rng.randrange(0, max(1, w - bw)), rng.randrange(0, max(1, h - bh)), bw, bh))
+    return plan
+
+
+def apply_plan(a: np.ndarray, plan: list) -> np.ndarray:
+    a = np.array(a, copy=True)
+    for op in plan:
+        if op[0] == "row":
+            _, y, n, ch = op
             band = a[y:y + n]
             keep = band[..., ch].copy()
             band[...] = 0
             band[..., ch] = np.maximum(keep, 60)
-        elif kind == "blur":                               # an area gone soft
-            bw, bh = rng.randint(w // 10, w // 3), rng.randint(h // 10, h // 3)
-            x, y = rng.randrange(0, w - bw), rng.randrange(0, h - bh)
+        elif op[0] == "blur":
+            _, x, y, bw, bh = op
             k = max(2, min(bw, bh) // 6)
-            cut = a[y:y + bh - bh % k, x:x + bw - bw % k].astype(np.float32)
-            if cut.size:
-                hh, ww = cut.shape[0] // k, cut.shape[1] // k
+            hh, ww = (min(bh, a.shape[0] - y)) // k, (min(bw, a.shape[1] - x)) // k
+            if hh and ww:
+                cut = a[y:y + hh * k, x:x + ww * k].astype(np.float32)
                 small = cut.reshape(hh, k, ww, k, 3).mean(axis=(1, 3))
                 a[y:y + hh * k, x:x + ww * k] = np.repeat(np.repeat(small, k, 0), k, 1).astype(np.uint8)
-        elif kind == "slip":                               # a band slipped sideways
-            y, n = rng.randrange(h), rng.randint(2, max(3, h // 40))
-            a[y:y + n] = np.roll(a[y:y + n], rng.randint(-w // 12, w // 12), axis=1)
-        else:                                              # a small dead block
-            bw, bh = rng.randint(4, max(5, w // 30)), rng.randint(4, max(5, h // 30))
-            x, y = rng.randrange(0, w - bw), rng.randrange(0, h - bh)
+        elif op[0] == "slip":
+            _, y, n, dx = op
+            a[y:y + n] = np.roll(a[y:y + n], dx, axis=1)
+        else:
+            _, x, y, bw, bh = op
             a[y:y + bh, x:x + bw] = a[y:y + bh, x:x + bw] // 6
     return a
+
+
+def mistake(a: np.ndarray, rng: random.Random) -> np.ndarray:
+    """Baby, 2026-12-01: the same image is never shown twice. Each showing gets one to three small
+    mistakes: a row of pixels broken to one colour channel, a patch gone soft, a band slipped
+    sideways, a dead block. Returns a new array. Rooms and the family clips alike."""
+    return apply_plan(a, mistake_plan(a.shape[0], a.shape[1], rng))
 
 
 class Storm:
@@ -366,3 +384,71 @@ class Storm:
                 g = k * min(1.0, (now - a) / 0.4, (b - now) / 0.8)
                 break
         return float(max(0.0, min(1.0, env * g)))
+
+
+class DarkFace:
+    """The dark face (Baby, 2026-12-01: "often, and it can stay long, long"; not too literal).
+    Nobody's face: a shadow that gathers in the picture into the shape of a head, two hollow
+    eyes, perhaps a mouth, a little lopsided, never sharp. It comes often (every 1 to 5 minutes),
+    rises over half a minute, stays for minutes (2 to 7), breathes, and sinks back. Each time it
+    is another face in another place, on the wall or the TV."""
+
+    def __init__(self, rng: random.Random | None = None, gap=(60.0, 300.0), stay=(120.0, 420.0)):
+        self.rng = rng or random.Random()
+        self.gap, self.stay = gap, stay
+        self.start = self.end = None
+        self.screen = "wall"
+        self.D = None
+        self.n = 0
+
+    def _plan(self, now: float) -> None:
+        self.start = now + self.rng.uniform(*self.gap)
+        self.end = self.start + self.rng.uniform(*self.stay)
+        self.screen = "wall" if self.rng.random() < 0.6 else "tv"
+        self.D = self._shape(90, 160)
+
+    def _shape(self, h: int, w: int) -> np.ndarray:
+        r = self.rng
+        y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+        cx, cy = w * r.uniform(0.3, 0.7), h * r.uniform(0.42, 0.58)
+        s = h * r.uniform(0.32, 0.5)                                   # head height
+        tilt = r.uniform(-0.25, 0.25)
+
+        def blob(px, py, rx, ry, soft):
+            dx, dy = x - px, y - py
+            u = (dx * np.cos(tilt) + dy * np.sin(tilt)) / rx
+            v = (-dx * np.sin(tilt) + dy * np.cos(tilt)) / ry
+            return np.clip(1.25 - np.sqrt(u * u + v * v), 0, 1) ** soft
+
+        head = blob(cx, cy, s * 0.62, s * 0.85, 1.5) * 0.55
+        eyes = sum(blob(cx + sx * s * 0.27 + r.uniform(-0.06, 0.06) * s, cy - s * 0.12 + r.uniform(-0.07, 0.07) * s,
+                        s * r.uniform(0.15, 0.22), s * r.uniform(0.12, 0.2), 1.8) for sx in (-1, 1))
+        mouth = blob(cx + r.uniform(-0.08, 0.08) * s, cy + s * 0.4, s * r.uniform(0.15, 0.3), s * 0.1, 2.0) \
+            * (0.4 if r.random() < 0.35 else 0.0)
+        d = head + eyes * 0.75 + mouth
+        # smear it: low, uneven noise so it never has a clean edge (a shadow, not a drawing)
+        g = np.random.default_rng(r.randrange(1 << 30)).uniform(0.55, 1.0, (h // 15 + 2, w // 15 + 2)).astype(np.float32)
+        g = np.repeat(np.repeat(g, 15, 0), 15, 1)[:h, :w]
+        k = 9
+        g = np.cumsum(np.cumsum(np.pad(g, ((k, k), (k, k)), mode="edge"), 0), 1)
+        g = (g[2 * k:, 2 * k:] - g[:-2 * k, 2 * k:] - g[2 * k:, :-2 * k] + g[:-2 * k, :-2 * k])[:h, :w] / (4 * k * k)
+        return np.clip(d * g, 0, 0.9)
+
+    def level(self, now: float) -> float:
+        if self.start is None or now > self.end:
+            if self.start is not None:
+                self.n += 1
+            self._plan(now)
+        if now < self.start:
+            return 0.0
+        e = min(1.0, (now - self.start) / 30.0, (self.end - now) / 30.0)
+        e = e * e * (3 - 2 * e)
+        return float(e * (0.85 + 0.15 * np.sin((now - self.start) * 0.4)))   # it breathes
+
+    def shade(self, now: float) -> np.ndarray | None:
+        """A multiplier picture (90x160, 0..255 uint8, grey) to darken the screen with, or None."""
+        lv = self.level(now)
+        if lv <= 0.005 or self.D is None:
+            return None
+        m = 255.0 * (1.0 - self.D * lv)
+        return np.repeat(np.clip(m, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
