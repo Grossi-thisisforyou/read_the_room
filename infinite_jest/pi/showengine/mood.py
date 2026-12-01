@@ -42,6 +42,16 @@ MOODS: dict[str, dict] = {
     "awe": {"dark": 0.7, "pace": 0.5, "warm": 0.45, "glitch": 0.3, "tint": (0.9, 0.9, 1.08),
             "today": "",
             "voice": "in awe; small before something vast and dark, and drawn towards it"},
+    # Baby, 2026-12-01: "take different moods people have". Three more of the dark and restless ones.
+    "grief": {"dark": 0.8, "pace": 0.15, "warm": 0.4, "glitch": 0.12, "tint": (0.94, 0.92, 1.0),
+              "today": "",
+              "voice": "grieving; something is gone for good and every thing in the room still points at it"},
+    "restlessness": {"dark": 0.55, "pace": 0.7, "warm": 0.3, "glitch": 0.5, "tint": (1.0, 0.96, 0.86),
+                     "today": "",
+                     "voice": "restless; it cannot stay with anything, it wants to be elsewhere and does not know where"},
+    "anger": {"dark": 0.85, "pace": 0.65, "warm": 0.5, "glitch": 0.7, "tint": (1.12, 0.86, 0.8),
+              "today": "",
+              "voice": "angry under the surface; held in, short, heat behind every word"},
 }
 # the names the light moods had (a kept mood file, an engine.toml, older notes): each maps to its darker neighbour
 OLD = {"calm": "numbness", "wonder": "unease", "elation": "awe"}

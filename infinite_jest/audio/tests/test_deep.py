@@ -151,6 +151,51 @@ class Deep(unittest.TestCase):
         s.set_state(top)
         self.assertAlmostEqual(s.t_storm, 0.8)
 
+    def test_melancholy_brings_a_singing_line_and_quiet_drums(self):
+        s = held(1.0, 0.8)
+        render(s, 4.0)
+        k0 = s.g["kick"]
+        s.set_state({"melancholy": 1.0})
+        render(s, 30.0)
+        self.assertGreater(s.Mm, 0.95)
+        self.assertGreater(s.g["lead"], 0.3)
+        self.assertLess(s.g["kick"], 0.4 * k0 + 1e-6)
+        notes = set()
+        for _ in range(int(60 * SR / s.B)):
+            s.render_block()
+            if s.la_t > 0:
+                notes.add(round(s.lf_t, 1))
+        self.assertGreater(len(notes), 4)          # a line, not one held note
+
+    def test_storm_level_drives_the_beat(self):
+        s = held(1.0, 0.5)
+        render(s, 3.0)
+        s.set_state({"storm": 1.0})
+        render(s, 6.0)
+        self.assertGreater(s.g["kick"], 0.8)
+        self.assertGreater(s.g["hat"], 0.4)
+        self.assertGreater(s.storm, 0.9)
+
+    def test_storm_hits_much_louder_than_the_dim_usual_sound(self):
+        st = D.visit_state(100.0, enter=0.0, waves=((0, 1000, 0.7),))
+        s = D.DeepSynth(seed=3)
+        render(s, 6.0, st)
+        base = render(s, 6.0, st)
+        st["storm"] = 1.0
+        render(s, 4.0, st)
+        storm = render(s, 6.0, st)
+        self.assertGreater(rms_db(storm), rms_db(base) + 6.0)
+        self.assertLess(np.abs(base.astype(float)).max() / 32767.0, 0.5)    # the usual sound runs dim
+
+    def test_melancholy_moves_through_ballad_chords(self):
+        s = held(1.0, 0.5)
+        s.set_state({"melancholy": 1.0})
+        seen = set()
+        for _ in range(40):
+            render(s, 1.0)
+            seen.add(s.deg)
+        self.assertGreaterEqual(len([d for d in seen if d >= 100]), 3)
+
     def test_flow_never_wipes(self):
         s = D.DeepSynth(seed=1)
         s.set_state({"phase": "wipe", "duet": {"flow": 1, "attention": 0.5}})

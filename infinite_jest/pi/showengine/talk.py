@@ -19,6 +19,9 @@ VERBS = {
     "longing": ["i miss", "i dreamt of", "i am waiting for", "i would walk back to"],
     "fear": ["i am hiding from", "i heard", "i locked the door on", "i can feel"],
     "awe": ["i am small before", "i cannot look away from", "i bow to", "i am pulled towards"],
+    "grief": ["i have lost", "i still set a place for", "i keep turning towards", "i buried"],
+    "restlessness": ["i cannot stay with", "i keep leaving", "i walked past", "i am already beyond"],
+    "anger": ["i will not forgive", "i am done with", "i bit down on", "i slammed the door on"],
 }
 THINGS = [
     "someone i have not met", "a room i was never in", "the face you had before this one",

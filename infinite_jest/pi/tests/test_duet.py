@@ -35,7 +35,7 @@ def duet_engine(**cfg):
     eng, clock, sent = make_engine(audio=audio)
     import tempfile
     eng.cfg["duet"] = {"models_dir": "/nonexistent", "guest": "", "mood": "calm", "footage_dirs": [],
-                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0, "talking_flag": "",
+                       "speech_to_text": False, "talk_mode": "musing", "quiet_after": 0, "turn_taking": False, "still_grace_s": 0, "talking_flag": "", "greet_first": False, "mood_drift_max_s": 0, "melancholy": False,
                        "mood_file": os.path.join(tempfile.mkdtemp(), "mood.json"), **cfg}
     eng.machine.cfg.release_time, eng.machine.cfg.wipe_time, eng.machine.cfg.max_visit = 40.0, 8.0, 1e9
     duet = Duet(eng.cfg, eng)
@@ -1052,8 +1052,10 @@ def test_a_poem_line_can_surface_faintly_on_one_screen(tmp_path):
     import pygame
     pygame.init()
     eng, _, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"))
+    assert duet.poem_on_screen == 0.3                        # now and then (Baby, 2026-12-01), not every poem
+    duet.poem_on_screen = 0.0
     duet._recite(["the night has a long back", "they were light"], 10.0)
-    assert duet._shown_line is None                          # off unless switched on
+    assert duet._shown_line is None                          # never, when switched off
     duet.poem_on_screen = 1.0
     duet._recite(["a coat still warm", "from no one"], 20.0)
     p = duet._shown_line
@@ -1421,6 +1423,9 @@ def test_what_it_made_and_met_is_counted_for_good(tmp_path):
     class P:
         depth = 2
     duet.personal = P()
+    duet._count(99.0)
+    assert duet.tally.n["friends"] == 0                        # layer 2 is not yet a friend
+    P.depth = 3
     duet._count(100.0)
     duet._count(101.0)                                         # one friend for one visit
     duet.stop()
@@ -1440,6 +1445,298 @@ def test_what_it_made_and_met_is_counted_for_good(tmp_path):
 
 def test_the_picture_is_as_calm_as_before_unless_more_glitches_is_asked_for():
     eng, clock, duet, audio = duet_engine()
-    assert duet._glitch_k == 0.0 and duet._storm_glitch == 1.5 and duet.storm.calm == (300.0, 1800.0)
+    assert duet._glitch_k == 0.0 and duet._storm_glitch == 1.5 and duet.storm.calm == (1800.0, 5400.0)   # about once an hour
     eng, clock, duet, audio = duet_engine(more_glitches=True)
     assert duet._glitch_k == 0.3 and duet._storm_glitch == 3.0 and duet.storm.calm == (120.0, 600.0)
+
+
+def test_with_someone_there_it_thinks_and_writes_poems_silently_between_turns(tmp_path):
+    import glob
+    eng, _, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"),
+                                      muse_present_every_s=240)
+    calls, cancels = [], []
+    duet.back.recite = lambda *a, **k: calls.append(("poem", k.get("avoid")))
+    duet.back.muse = lambda *a, **k: calls.append(("muse", k.get("seen")))
+    duet.back.cancel = lambda: cancels.append(1)
+    duet._poem_gap = lambda now=0.0: 30.0
+    duet.attention, duet.tv = 0.9, "face"
+    duet._spoke_until = 0.0
+    duet._muse(100.0)                                       # resting: a thought first (the poem clock just started)
+    assert calls == [("muse", calls[0][1])]
+    duet._muse(131.0)
+    assert calls[-1] == ("poem", [])                         # its own lines only, nothing of the conversation
+    duet.back.busy = True
+    duet._pending = {"t": 131.5}                             # the person said something: the reply comes first
+    duet._muse(132.0)
+    assert cancels                                           # the background work is cut off at once
+    duet._pending, duet.back.busy = None, False
+    duet.back.poem = ["a coat still warm from no one", "the stairs remember"]
+    duet._muse(140.0)
+    assert not audio.said                                    # never said while someone is there
+    kept = open(glob.glob(str(tmp_path / "p" / "*.txt"))[0]).read()
+    assert "written while someone was there" in kept and "the stairs remember" in kept
+    assert duet.status()["inner"]["poems"] == 1
+    duet.back.thought, duet.back.thought_drew_on_seen = "the room is warmer with someone in it.", False
+    duet._muse(141.0)
+    assert duet.status()["inner"]["thoughts"] == 1 and duet.mood["mind"].startswith("the room is warmer")
+
+
+def test_every_conversation_request_cancels_the_background_line_first(monkeypatch):
+    import json as J
+    import threading as T
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import time as tm
+    stops = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            n = int(self.headers["Content-Length"])
+            body = J.loads(self.rfile.read(n))
+            self.send_response(200)
+            self.end_headers()
+            if body.get("stream"):
+                try:
+                    for i in range(200):                     # a slow poem, word by word
+                        self.wfile.write(b'data: {"choices":[{"delta":{"content":"word "}}]}\n\n')
+                        self.wfile.flush()
+                        tm.sleep(0.02)
+                    self.wfile.write(b"data: [DONE]\n\n")
+                except (BrokenPipeError, ConnectionResetError):
+                    stops.append(1)                          # the client went away: the model stops
+            else:
+                self.wfile.write(J.dumps({"choices": [{"message": {"content": "hi."}}]}).encode())
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    T.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/v1/chat/completions"
+    from showengine.duet import LiveWords
+    back, words = LiveWords(url), LiveWords(url)
+    back.stream_all, words.before = True, back.cancel
+    back.recite({"voice": "x"}, "", 0, [])
+    tm.sleep(0.3)
+    assert back.busy
+    words.ask(None, {"voice": "x"})                          # the conversation needs the model
+    t0 = tm.time()
+    while (back.busy or not stops) and tm.time() - t0 < 3:
+        tm.sleep(0.05)
+    assert not back.busy and stops and back.poem is None
+    srv.shutdown()
+
+
+def test_it_says_hello_first_a_moment_after_someone_has_come_in():
+    """Baby, 2026-12-01: "the ai starts the conversation with saying hello after someone enters"."""
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange", greet_first=True,
+                                          greet_after_s=6.0)
+    duet.words.openers = ["oh. hello. who are you?", "hello, you. what do they call you?"]
+    run(eng, clock, 4, HERE_DATA)
+    assert audio.said == []                                   # someone only passing by: nothing yet
+    run(eng, clock, 8, HERE_DATA)
+    assert len(audio.said) == 1 and audio.said[0] in ("oh. hello. who are you?", "hello, you. what do they call you?")
+    assert duet.tv != "flow" and duet.asking is not None      # the conversation has begun, it waits for who they are
+    eng.control_hooks["hello"]()                              # they say hello back: it is not greeted twice
+    run(eng, clock, 60, HERE_DATA)
+    assert len(audio.said) == 1
+    run(eng, clock, 200, EMPTY)                               # they go; the next one is greeted with the other line
+    run(eng, clock, 14, HERE_DATA)
+    assert len(audio.said) == 2 and audio.said[1] != audio.said[0]
+    eng2, clock2, duet2, audio2 = duet_engine(guest="", talk_start="hello", talk_mode="exchange", greet_first=True,
+                                              greet_after_s=6.0)
+    run(eng2, clock2, 14, HERE_DATA)                          # no greeting of its own was ready yet: the bare word
+    assert audio2.said == ["hello."]
+    eng3, clock3, duet3, audio3 = duet_engine(guest="", talk_start="hello", talk_mode="exchange", greet_first=True)
+    duet3.words.openers = ["there you are. who are you?"]
+    run(eng3, clock3, 2, HERE_DATA)
+    eng3.control_hooks["hello"]()                             # they speak first: its answer is the only greeting
+    run(eng3, clock3, 30, HERE_DATA)
+    assert audio3.said == ["there you are. who are you?"]
+
+
+def test_a_room_at_once_and_the_hello_after_half_a_minute_to_a_minute():
+    """Baby, 2026-12-01: "the hello comes only after 30 sec to 1 min so people can take in the room, always"."""
+    import random
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange", greet_first=True)
+    offered = []
+    duet.material.offer_room = lambda: offered.append(1) or True
+    duet.rng = random.Random(3)
+    waits = []
+    for _ in range(40):
+        duet._feel_the_entrance()
+        waits.append(duet.greet_after)
+    assert len(offered) == 40 and all(30.0 <= a <= 60.0 for a in waits) and max(waits) - min(waits) > 10.0
+    duet.words.openers = ["oh. hello. who are you?"]
+    run(eng, clock, 2, HERE_DATA)
+    assert len(offered) == 41                                  # the room comes up as they come in
+    run(eng, clock, 27, HERE_DATA)
+    assert audio.said == []                                    # half a minute: not a word yet
+    run(eng, clock, 34, HERE_DATA)
+    assert audio.said == ["oh. hello. who are you?"]
+
+
+def test_weather_glides_and_the_buttons_only_lean_on_it(tmp_path):
+    """Storm and melancholy: 0..1, never a jump, a button is a tendency that ends by itself."""
+    eng, clock, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"),
+                                          melancholy=True)
+    run(eng, clock, 3, EMPTY)
+    st = duet.status()
+    assert st["tagesform"] == duet.mood["name"] and st["storm"] == {"on": False, "by": "itself", "level": 0.0}
+    eng.control_hooks["melancholy"]("toggle")
+    seen = []
+    for _ in range(120):
+        run(eng, clock, 1, EMPTY)
+        seen.append(eng.state["melancholy"])
+    assert max(b - a for a, b in zip(seen, seen[1:])) < 0.06 and seen[-1] > 0.45    # it comes slowly
+    assert duet.status()["melancholy"]["by"] == "button" and duet.status()["melancholy"]["on"]
+    eng.control_hooks["storm"]("on")
+    run(eng, clock, 20, EMPTY)
+    assert eng.state["storm"] > 0.3 and eng.state["duet"]["melancholy"] < seen[-1]   # the storm pushes it down
+    eng.control_hooks["storm"]("off")
+    eng.control_hooks["melancholy"]("off")
+    run(eng, clock, 200, EMPTY)
+    assert eng.state["storm"] < 0.05 and eng.state["melancholy"] < 0.05
+    duet.weather_storm.press("on", duet._last_now)
+    assert duet.weather_storm.manual[1] - duet._last_now <= 110.0                 # called, it still ends by itself
+
+
+def test_a_storm_breaks_when_the_talk_reaches_layer_three():
+    import random
+    from showengine import rooms_layer
+    s = rooms_layer.Storm(random.Random(2), calm=(1800, 5400))
+    assert s.level(0.0) == 0.0 and s.start >= 1800
+    s.bring(10.0, 5.0)
+    assert abs(s.start - 15.0) < 1e-6 and max(s.level(15.0 + t) for t in range(1, 25)) > 0.1
+
+
+def test_engine_page_buttons_mood_poem_restart(tmp_path):
+    log = tmp_path / "RESTARTS.log"
+    eng, clock, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"),
+                                          restarts_log=str(log), restart_cmd=["true"])
+    run(eng, clock, 2, EMPTY)
+    was = duet.status()["tagesform"]
+    dark0 = duet.day_mood["dark"]
+    eng.control_hooks["mood"]("next")
+    assert duet.status()["tagesform"] != was                  # the word at once
+    run(eng, clock, 1, EMPTY)
+    from showengine import mood as M
+    target = M.MOODS[duet.status()["tagesform"]]["dark"]
+    assert abs(duet.day_mood["dark"] - dark0) <= abs(target - dark0) * 0.2 + 1e-9      # the body glides, it does not jump
+    run(eng, clock, 60, EMPTY)
+    assert abs(duet.day_mood["dark"] - target) < 1e-6
+    said = []
+    duet.words.recite = lambda *a, **k: setattr(duet.words, "poem", ["a hallway that forgot which way it faced"])
+    eng.control_hooks["poem"]()
+    run(eng, clock, 3, HERE_DATA)                              # also with someone there
+    assert audio.said and "a hallway that forgot which way it faced" in audio.said[-1]
+    eng.control_hooks["restart"]()                             # at once, also while it is talking: Baby's own tool
+    assert duet.status()["restart"] == "restarting" and log.read_text().count("show restarted") == 1
+    eng.control_hooks["restart"]()                             # a double tap does not start it twice
+    assert log.read_text().count("show restarted") == 1
+
+
+def test_the_mood_drifts_and_someone_coming_in_can_change_it(tmp_path):
+    import random
+    eng, clock, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), mood_drift_min_s=100, mood_drift_max_s=200)
+    duet.rng = random.Random(5)
+    first = duet.status()["tagesform"]
+    run(eng, clock, 260, EMPTY)
+    assert duet.status()["tagesform"] != first                 # by itself, after a while
+    eng2, clock2, duet2, audio2 = duet_engine(mood_file=str(tmp_path / "m2.json"), mood_drift_min_s=90000,
+                                              mood_drift_max_s=90000, mood_meet_chance=1.0)
+    was = duet2.status()["tagesform"]
+    run(eng2, clock2, 2, HERE_DATA)
+    eng2.handle(P.make(P.CONTROL, {"cmd": "seen", "arg": {"text": "grey coat", "expression": "sad"}}), "control")
+    run(eng2, clock2, 60, HERE_DATA)
+    now = duet2.status()["tagesform"]
+    assert now != was and now in ("grief", "longing", "numbness")
+
+
+def test_a_question_from_the_person_gets_a_real_answer_first(monkeypatch):
+    """Baby, 2026-12-01: "MAKE SURE THE MODEL IS CAPABLE OF ANSWERING QUESTIONS WELL IF ASKED"."""
+    from showengine.duet import LiveWords
+    for q in ("who are you?", "what is this?", "what do you see?", "why do you ask me that?",
+              "what is the capital of france?", "how old is this building", "can you hear me",
+              "i am anna. and who are you", "tell me what you are"):
+        assert LiveWords.is_question(q), q
+    for t in ("i am anna", "a nurse, for twelve years", "it is warm in here.", "what a room.", "yes", ""):
+        assert not LiveWords.is_question(t), t
+    w = LiveWords("http://127.0.0.1:9/none")
+    got = []
+    monkeypatch.setattr(w, "_run", lambda msgs, kind: got.append(msgs))
+    learn = {"id": "name_meaning", "learn": "what their name means", "seeds": ["x"]}
+
+    def ask(text):
+        w.busy = False
+        got.clear()
+        assert w.reply([], "(what you see of them, a quick impression that may be partly wrong: dark coat)", [],
+                       learn=learn, dialogue=[("room", "hello. who are you?"), ("person", text)], limit=8)
+        import time
+        for _ in range(100):
+            if got:
+                break
+            time.sleep(0.01)
+        return got[0]
+    m = ask("what do you see?")
+    assert m[0]["content"] == LiveWords.ANSWER and w.answering
+    assert "Answer their question first" in m[0]["content"] and "Do not answer with a question" in m[0]["content"]
+    note = m[-1]["content"]
+    assert "try to learn" not in note and "at most 8 words" not in note      # its own question and the short limit wait a turn
+    assert "dark coat" in note                                               # what it may say when asked what it sees
+    m = ask("i am anna")
+    assert m[0]["content"] == LiveWords.REPLY and not w.answering and "try to learn" in m[-1]["content"]
+    for bad in ("camera", "microphone"):                                     # an answer never explains the machinery
+        assert "no talk of" in LiveWords.ANSWER and bad in LiveWords.ANSWER.split("no talk of")[1]
+
+
+def test_an_encounter_that_went_deep_ends_with_a_storm_a_poem_and_a_goodbye(tmp_path):
+    """Baby, 2026-12-01: storm at layer 3 with pictures from the talk, a poem for them in the melancholy
+    after it, then thank you and goodbye. The poem is said and never kept."""
+    import glob
+    import random
+    eng, clock, duet, audio = duet_engine(guest="", talk_start="hello", talk_mode="exchange", melancholy=True,
+                                          mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"))
+    duet.rng = random.Random(2)
+    duet.words.openers = ["oh. hello. who are you?"]
+    offered = []
+    duet.material.offer_room = lambda: offered.append(1) or True
+    run(eng, clock, 3, HERE_DATA)
+    eng.control_hooks["hello"]()
+    run(eng, clock, 8, HERE_DATA)
+    assert duet.tv != "flow" and duet._arc is None
+
+    class Deep:
+        depth = 3
+        known = {}
+        about = {}
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+    duet.personal = Deep()
+    duet.profile = [("q", "long", "my mother's kitchen in bergen"), ("q", "long", "i never said goodbye to her")]
+    duet.motifs = ["kitchen", "sea"]
+    duet.fare.poem_for_them = lambda mood, told, motifs=None: (
+        setattr(duet.fare, "poem", ["you carried a kitchen across the sea", "nobody thanked you for the weight"]) or True)
+    byes = []
+
+    def goodbye(mood, told, avoid=None):
+        byes.append(list(told))
+        duet.words.said_back = "thank you. i need to work through this. i felt seen, not alone. that is rare. thank you."
+        return True
+    duet.words.goodbye = goodbye
+    duet.words.reply = lambda *a, **k: False
+    run(eng, clock, 20, HERE_DATA)
+    assert duet._arc and duet._arc["stage"] == "storm" and max(eng.state["storm"] for _ in [0]) >= 0.0
+    assert offered                                              # rooms are brought up, leaning on what was said
+    n0 = len(audio.said)
+    run(eng, clock, 420, HERE_DATA)
+    new = audio.said[n0:]
+    assert any("you carried a kitchen across the sea" in x for x in new)          # the poem, said to them
+    assert new[-1].startswith("thank you. i need to work through this")           # then the goodbye, last
+    assert duet.words.closed and duet.status()["ending"] == "done" and byes
+    assert duet.mel_level > 0.05 or duet.weather_mel.manual                       # in the melancholy
+    kept = "".join(open(f).read() for f in glob.glob(str(tmp_path / "p" / "*")))
+    assert "kitchen" not in kept and "kitchen" not in str(duet.status()["inner"])  # for this visit only
+    run(eng, clock, 300, EMPTY)                                                    # they go: all of it is gone
+    assert duet._arc is None and not duet.words.closed
+    assert not any("kitchen" in u for u in duet.used)

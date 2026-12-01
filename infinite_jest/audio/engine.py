@@ -32,7 +32,7 @@ _CFG_KEYS = ("audio_device", "audio_sink", "audio_latency_ms", "audio_seed",
              "audio_style", "audio_music_device")
 _STATE_KEYS = ("visitor_id", "phase", "scene", "intensity", "palette", "tempo", "hook",
                "ocean", "phase_t", "tilt", "tilt_energy", "shake", "steer", "hinge",
-               "mood", "duet", "heard", "glitch", "storm")
+               "mood", "duet", "heard", "glitch", "storm", "melancholy")
 _SENSOR_KEYS = ("steer", "tilt", "tilt_energy", "shake", "accel")
 
 

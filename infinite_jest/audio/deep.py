@@ -50,6 +50,8 @@ NV = 6                    # pad voices
 SN = 1 << 15              # stutter ring
 WIPE_S = 6.0
 OUT_TRIM = 1.0
+BASE_LEVEL = 0.4          # base and melancholy: 40 % of full scale (speaker volume set to full)
+STORM_LEVEL = 1.1         # a full storm: full scale, the limiter just catching the top
 
 
 def _band(harm, seed, lims=(24, 10, 5)):
@@ -123,6 +125,21 @@ class DeepSynth:
         self.gl_ext = False
         self.gl_on_t = 0.0
         self.t_storm = 0.0         # glitch storm on the screens (state["storm"] / duet.storm), 0..1
+        # Baby 2026-12-01: storm and melancholy are degrees of the same music: state["storm"] and
+        # state["melancholy"], 0..1, ramped by the engine, may overlap. Both 0 = the 8566a1a sound.
+        self.t_mel = 0.0
+        self.Ms = 0.0
+        self.Mm = 0.0
+        self.mel_phrase = []       # the ballad line: [(aeolian step over the tonic, sixteenths), ...]
+        self.mel_oct = 12
+        self.br = random.Random(s * 7 + 3)              # the modes' own dice: the base never notices them
+        self.trng = np.random.default_rng(s * 7 + 5)
+        self.th = 0.0              # thunder: a rolling low rumble that swells on every gust
+        self.th_t = 0.0
+        self.th_tau = 3.0
+        self.thlp = OnePole(2)
+        self.thlp2 = OnePole(2)
+        self.thmod = 0.0
         self.storm = 0.0           # smoothed: up fast, down over several seconds
         self.storm_hit = 0.0       # time to the next noise burst inside a storm
         self._heard_armed = self._burst_armed = True
@@ -291,6 +308,10 @@ class DeepSynth:
         if st is None and isinstance(d, dict):
             st = d.get("storm")
         self.t_storm = _num(st, 0.0)
+        ml = state.get("melancholy")
+        if ml is None and isinstance(d, dict):
+            ml = d.get("melancholy")
+        self.t_mel = _num(ml, 0.0)
         if isinstance(d, dict):
             arc = _num(d.get("arc"), -1.0, -1.0, 1.0)
             self.arc = arc if arc >= 0.0 else None
@@ -381,11 +402,31 @@ class DeepSynth:
             self.scale = SCALES[2]          # always phrygian: the darkest of the three, nothing bright
 
     def _deg(self, step):
+        if step >= 100:                      # a ballad chord (melancholy): 100 + 2 * semitones + major
+            return (step - 100) // 2
         return 12 * (step // 7) + self.scale[step % 7]
+
+    @staticmethod
+    def _third(step):
+        return 4 if step >= 100 and step & 1 else 3
+
+    # melancholy only: a walk through natural minor with its major chords, the Neapolitan and
+    # the major dominant; made fresh at every chord, never a fixed progression
+    BALLAD = {0: (8, 5, 3, 10, 8), 8: (3, 10, 5, 1, 7), 3: (10, 8, 5, 8),
+              10: (3, 0, 8, 5), 5: (0, 10, 1, 7, 8), 1: (0, 7, 0), 7: (0, 0, 8)}
+    BMAJ = {0: 0, 8: 1, 3: 1, 10: 1, 5: 0, 1: 1, 7: 1}
+
+    def _ballad_chord(self):
+        r = self.br
+        cur = (self.deg - 100) // 2 if self.deg >= 100 else 0
+        nxt = r.choice(self.BALLAD.get(cur, (0,)))
+        return 100 + 2 * nxt + self.BMAJ[nxt]
 
     def _pick_chord(self):
         r = self.r
         # only the minor chords of phrygian (i, iv, vii), mostly the home chord: no major chord ever
+        if self.Mm > 0.3:
+            return self._ballad_chord()
         pool = (0, 0, 0, 3, 6)
         c = [d for d in pool if d != self.deg] or [0]
         return r.choice(c)
@@ -420,7 +461,7 @@ class DeepSynth:
             base -= 12
         root = base + self._deg(deg)
         sr = root + 12 if root + 12 < 62 else root
-        return [sr + i for i in (-12, 0, 3, 7, 12)]          # a bare minor chord, low: no 7ths or 9ths
+        return [sr + i for i in (-12, 0, self._third(deg), 7, 12)]          # a bare minor chord, low: no 7ths or 9ths
 
     def _set_chord(self, deg):
         """Chord on scale degree `deg`: pad voicing, the sub and the bass root."""
@@ -433,6 +474,8 @@ class DeepSynth:
         root = base + self._deg(deg)
         # pad: low and bare: root, fifth, octave, minor third, and a minor second rubbing against it
         notes = [root - 12, root - 5, root, root + 3, root + 7, root + 1]
+        if deg >= 100:                       # ballad: open and warm, the added ninth instead of the rub
+            notes = [root - 12, root - 5, root, root + self._third(deg), root + 7, root + 14]
         amps = (0.9, 0.8, 0.7, 0.55, 0.45, 0.22)
         want = {n: a for n, a in zip(notes, amps)}
         for v in range(NV):
@@ -545,6 +588,17 @@ class DeepSynth:
         cr = fft_filter(rng.standard_normal(n), hp=2500.0, lp=11000.0) * np.exp(-t / 0.7)
         cr[-4000:] *= np.linspace(1.0, 0.0, 4000)
         self.s_crash = self._one(cr / np.abs(cr).max(), send=True, sendgain=0.5)
+        # distant thunder crack (storm only): a dark tearing burst that rolls off into the low end
+        tr = self.trng
+        n = n48(3.5)
+        t = np.arange(n) / SR
+        tear = np.abs(fft_filter(tr.standard_normal(n), lp=12.0)) * 8.0
+        crack = fft_filter(tr.standard_normal(n), hp=120.0, lp=1800.0) * np.exp(-t / 0.18) * (0.4 + tear)
+        roll = fft_filter(tr.standard_normal(n), hp=25.0, lp=160.0) * np.minimum(1.0, t / 0.15) * np.exp(-t / 1.2)
+        roll *= 0.6 + np.abs(fft_filter(tr.standard_normal(n), lp=6.0)) * 10.0
+        y = crack / (np.abs(crack).max() + 1e-9) * 0.6 + roll / (np.abs(roll).max() + 1e-9)
+        y[-6000:] *= np.linspace(1.0, 0.0, 6000)
+        self.s_crack = self._one(np.tanh(y * 1.4) / 1.2, send=True, sendgain=0.7)
         # riser: noise opening up over two seconds
         n = n48(2.4)
         u = np.linspace(0.0, 1.0, n)
@@ -775,7 +829,10 @@ class DeepSynth:
             self.chord_due = True
         if self.chord_due and self.prep is not None:
             self._apply_chord()
-            self.chord_bars = r.choice((4, 8, 8)) if self.dream else r.choice((2, 4, 4, 8))
+            if self.Mm > 0.3:
+                self.chord_bars = self.br.choice((2, 2, 4))
+            else:
+                self.chord_bars = r.choice((4, 8, 8)) if self.dream else r.choice((2, 4, 4, 8))
         pb = self.phrase_bars
         self.fill = bar % pb == pb - 1
         if bar % pb == 0:
@@ -806,9 +863,74 @@ class DeepSynth:
             self.hf[:] = self.hf_t
         self.ha_t[:] = (1.0, 0.75, r.uniform(0.35, 0.6))
 
+    AEOL = (0, 2, 3, 5, 7, 8, 10)
+
+    def _melody_sad(self):
+        """The ballad line, called every quarter note; it counts in sixteenths, so it moves by 4."""
+        if self.mel_left > 0:
+            self.mel_left -= 4
+            if self.mel_left > 0:
+                return
+        if not self.mel_phrase:
+            self.mel_phrase = self._sad_phrase()
+        step, dur = self.mel_phrase.pop(0)
+        if step is None:
+            self.la_t = 0.0
+        else:
+            p = 12 * (step // 7) + self.AEOL[step % 7]
+            if dur >= 12:                      # long notes lean into the chord underneath
+                root = self._deg(self.deg)
+                tones = [root + x for x in (0, self._third(self.deg), 7)]
+                if self.deg >= 100:
+                    tones.append(root + 2)
+                best = min((abs(q - p), q) for t_ in tones for q in (t_ % 12 + 12 * (p // 12 + o) for o in (-1, 0, 1)))
+                if best[0] <= 2:
+                    p = best[1]
+            t0 = 45 + (self.pc + 3) % 12              # the tonic between A2 and G#3; the voice sings an octave up
+            self.lf_t = _hz(t0 + self.mel_oct + p)
+            self.la_t = 1.0
+        self.mel_left = dur
+
+    def _sad_phrase(self):
+        """A new ballad phrase: it rises, holds a high note, sighs down and lands. Question and answer:
+        the first half stays open, the second comes home. Made fresh every time from a few habits."""
+        r = self.br
+        self.mel_half = 1 - getattr(self, "mel_half", 1)
+        ans = self.mel_half == 1
+        s0 = r.choice((0, 2, 4, -3, 0))
+        peak = s0 + r.choice((3, 4, 5, 5, 6, 7))
+        ph = [(s0, r.choice((4, 6, 8)))]
+        if r.random() < 0.5:                       # climb step by step
+            x = s0
+            while x < peak - 1:
+                x += r.choice((1, 1, 2))
+                if x >= peak:
+                    break
+                ph.append((x, r.choice((2, 4, 4, 6))))
+        elif r.random() < 0.5:                     # or one wide leap, a sixth or more
+            ph.append((s0 + 2, r.choice((4, 6))))
+        ph.append((peak, r.choice((12, 16, 20, 24))))
+        if r.random() < 0.6:                       # the sigh: a note above falling onto the one below
+            ph.append((peak - 1, r.choice((6, 8))))
+            ph.append((peak - 2, r.choice((10, 12))))
+            x = peak - 2
+        else:
+            x = peak
+        end = r.choice((0, 0, 2, -3)) if ans else r.choice((1, 4, 4, 3))
+        while x - 1 > end:
+            x -= r.choice((1, 1, 1, 2))
+            if x <= end:
+                break
+            ph.append((x, r.choice((3, 4, 4, 6, 8))))
+        ph.append((end, r.choice((20, 24, 28, 32)) if ans else r.choice((14, 16, 20))))
+        ph.append((None, r.choice((8, 12, 16, 24)) if ans else r.choice((4, 4, 8))))
+        return ph
+
     def _melody(self, off):
         """The dream line: a soft voice that wanders the scale, never the same twice."""
         r = self.r
+        if self.Mm > 0.3:
+            return self._melody_sad()
         gl = self.g["lead"]
         if self.mel_left > 0:
             self.mel_left -= 1
@@ -904,8 +1026,14 @@ class DeepSynth:
         self.D += ((1.0 if self.dream else 0.0) - self.D) * c(9.0 / (0.7 + 0.6 * self.m_pace))
         D = self.D
 
+        # storm and melancholy follow the engine's two numbers (already ramped; a little extra smoothing)
+        gone_ = self.wiping or self.in_phase == "wipe"
+        self.Ms += ((0.0 if gone_ else self.t_storm) - self.Ms) * c(1.0)
+        self.Mm += ((0.0 if gone_ else self.t_mel) - self.Mm) * c(1.0)
+        Ms, Mm = self.Ms, self.Mm
+
         # tempo: 108 .. 118, slow and heavy, drifting with the mood, only ever gliding
-        self.t_bpm = 109.0 + 7.0 * self.m_pace + 2.0 * E - 3.0 * D
+        self.t_bpm = 109.0 + 7.0 * self.m_pace + 2.0 * E - 3.0 * D + 6.0 * Ms - 5.0 * Mm
         self.bpm += (self.t_bpm - self.bpm) * c(30.0)
 
         # how much of each layer; the wall opens when someone is here
@@ -930,6 +1058,29 @@ class DeepSynth:
         G["horn"] = (0.25 + 0.75 * _smooth(E, 0.15, 0.6)) * (0.4 + 0.6 * here)
         G["noise"] = (0.025 + 0.1 * E) * (0.6 + 0.4 * here) * (0.8 + 0.5 * self.m_glitch)
         G["wall"] = 0.62 * here          # drum low-pass: 260 Hz alone, about 3 kHz with someone: always deep
+        # storm: the beat drives (full floor, hats, pipes), the wall opens further, noise up
+        if Ms > 0.001:
+            G["kick"] += (max(G["kick"], 0.85) * 1.15 - G["kick"]) * Ms
+            G["half"] = G["half"] and Ms < 0.5
+            G["hat"] += (0.55 - G["hat"]) * Ms
+            G["ohat"] = max(G["ohat"], Ms)
+            G["perc"] += (0.3 - G["perc"]) * Ms
+            G["bass"] += (0.35 - G["bass"]) * Ms
+            G["noise"] *= 1.0 + 1.0 * Ms
+            G["wall"] += (0.85 - G["wall"]) * Ms
+            G["lead"] *= 1.0 - Ms
+        # melancholy: the drums fall far back, the pad opens a little, the line sings
+        if Mm > 0.001:
+            for key in ("kick", "hat", "perc", "ohat"):
+                G[key] *= 1.0 - 0.75 * Mm
+            G["half"] = True if Mm > 0.4 else G["half"]
+            G["stab"] *= 1.0 - 0.6 * Mm
+            G["pad"] += 0.09 * Mm
+            G["horn"] *= 1.0 - 0.7 * Mm
+            G["dbass"] *= 1.0 - 0.75 * Mm
+            G["rumble"] *= 1.0 - 0.5 * Mm
+            G["noise"] *= 1.0 - 0.92 * Mm
+            G["lead"] += (0.5 - G["lead"]) * Mm
         # events from the room
         if self._ev_burst:
             self._ev_burst = False
@@ -948,8 +1099,12 @@ class DeepSynth:
             self.storm_hit -= k * (0.5 + 2.5 * Sg)
             if self.storm_hit <= 0.0:          # a gust: a burst of noise, a stutter, sometimes a hole
                 self.storm_hit = r.uniform(0.6, 2.2)
-                self._hit(self.s_crash, r.randrange(self.B), (0.15 + 0.35 * Sg) * r.uniform(0.6, 1.0), "fx",
-                          r.uniform(0.2, 0.8))
+                if r.random() < 0.35:              # a distant crack, far off and dark
+                    self._hit(self.s_crack, r.randrange(self.B), (0.2 + 0.3 * Sg) * r.uniform(0.5, 1.0), "fx",
+                              r.uniform(0.2, 0.8))
+                # and the thunder rolls in: swells over a moment, rolls away over seconds
+                self.th_t = max(self.th_t, (0.5 + 0.5 * Sg) * r.uniform(0.6, 1.0))
+                self.th_tau = r.uniform(1.8, 4.5)
                 if self.st_left <= 0.0 and r.random() < 0.3 + 0.5 * Sg:
                     self.st_left = r.choice((0.125, 0.25, 0.5)) * 60.0 / self.bpm * r.choice((1, 2))
                     self.st_strong = True
@@ -1089,7 +1244,7 @@ class DeepSynth:
         for o in self.koffs:
             age = np.where(self.arh >= o, self.arh - o, age)
         self.kage = float(age[-1]) + 2.0
-        depth = 0.55 * G["kick"] * (1.0 - 0.5 * D)
+        depth = 0.55 * G["kick"] * (1.0 - 0.5 * D) * (1.0 - 0.8 * self.Mm)   # a ballad does not pump
         kenv = np.exp(-age / (0.16 * SR))
         duck = 1.0 - depth * kenv
 
@@ -1134,9 +1289,9 @@ class DeepSynth:
         self.la += (self.la_t - self.la) * (1.0 - math.exp(-k / (0.25 if self.la_t > self.la else 0.9)))
         if self.la > 1e-3 or self.la_t > 0.0:
             f0 = self.lf
-            f1 = f0 + (self.lf_t - f0) * (1.0 - math.exp(-k / 0.08))
+            f1 = f0 + (self.lf_t - f0) * (1.0 - math.exp(-k / (0.08 + 0.07 * self.Mm)))
             self.lf = f1
-            vib = 1.0 + 0.004 * math.sin(TWO_PI * 5.1 * t) * min(1.0, self.la * 1.5)
+            vib = 1.0 + (0.004 + 0.004 * self.Mm) * math.sin(TWO_PI * (5.1 - 0.4 * self.Mm) * t) * min(1.0, self.la * 1.5)
             fr = np.array([0.997, 1.003]) * vib
             fl = (f0 + (f1 - f0) * self.ramph)
             phs = self.lph[:, None] + fr[:, None] * np.cumsum(fl * m1) / HS
@@ -1144,7 +1299,7 @@ class DeepSynth:
             b = _bandidx(f1)
             li = ((phs % 1.0) * TS).astype(np.int64) + b
             lead = TAB_SOFT[li] * self._rg("lead", G["lead"] * self.la)
-            lead = self.leadlp.process(lead, lp_coef(700.0 + 1000.0 * warm + 600.0 * self.sy, HS))
+            lead = self.leadlp.process(lead, lp_coef(700.0 + 1000.0 * warm + 600.0 * self.sy + 900.0 * self.Mm, HS))
         elif self.la <= 1e-3:
             self.la = 0.0
 
@@ -1170,7 +1325,7 @@ class DeepSynth:
             dfc = 140.0 + 260.0 * E + 120.0 * math.sin(TWO_PI * t / 11.0) ** 2 + 200.0 * max(0.0, self.sy)
             y = self.dblp.glide(y[None], dfc, 1.6, "lp")[0]
             y = np.tanh(y * (2.2 + 7.0 * self.storm))   # harmonics on small speakers; in a storm it tears
-            pump = 1.0 - 0.75 * G["kick"] * kenv        # it breathes around the kick
+            pump = 1.0 - 0.75 * G["kick"] * kenv * (1.0 - 0.8 * self.Mm)        # it breathes around the kick
             dbass = y * gdb * pump
         else:
             dbass = 0.0
@@ -1221,12 +1376,27 @@ class DeepSynth:
         nfc = 180.0 * 2.0 ** (2.5 + 2.0 * math.sin(TWO_PI * t / 47.0) + 1.2 * math.sin(TWO_PI * t / 13.3 + 2.0) + 1.5 * E)
         band = self.nbp.glide(nz, min(6000.0, nfc), 2.5, "bp")
         roar = self.nlp.process(nz, lp_coef(240.0 + 300.0 * E, HS)) * 2.2
-        gn = self._rg("noise", G["noise"] * (1.0 + 5.0 * self.storm))
-        noise = (band * (0.9 + 0.6 * math.sin(TWO_PI * t / 29.0)) + roar) * gn
-        crk = 3.0 + 40.0 * self.m_glitch * E + 30.0 * self.shake + 1500.0 * self.storm
+        Sg = self.storm
+        gn = self._rg("noise", G["noise"] * (1.0 + 1.5 * Sg))
+        noise = (band * (0.9 + 0.6 * math.sin(TWO_PI * t / 29.0)) * (1.0 - 0.55 * Sg) + roar * (1.0 + 1.5 * Sg)) * gn
+        crk = 3.0 + 40.0 * self.m_glitch * E + 30.0 * self.shake + 150.0 * Sg
         hit = self.rng.random((2, H)) < (crk / HS)
         if hit.any():
-            noise = noise + hit * self.rng.uniform(-1.0, 1.0, (2, H)) ** 3 * (0.5 * gn + 0.02)
+            noise = noise + hit * self.rng.uniform(-1.0, 1.0, (2, H)) ** 3 * (0.5 * gn + 0.02 * (1.0 - 0.9 * self.Mm))
+        # thunder: low rolling noise under the storm, swelling on each gust
+        self.th += (self.th_t - self.th) * (1.0 - math.exp(-k / 0.25)) if self.th_t > self.th else 0.0
+        self.th_t *= math.exp(-k / self.th_tau)
+        if self.th_t < self.th:
+            self.th = self.th_t
+        if self.th > 1e-3 or Sg > 0.01:
+            o2 = (o + 40000) % ((1 << 17) - H)
+            tz = self.thlp.process(_NOISE[:, o2:o2 + H], lp_coef(110.0, HS))
+            tz = self.thlp2.process(tz, lp_coef(90.0, HS))
+            self.thmod += (self.trng.random() - self.thmod) * 0.08
+            tamp = (0.15 * Sg + self.th) * (0.5 + self.thmod) * 14.0
+            low_th = np.tanh(tz * tamp * 6.0) * 0.5 * min(1.0, 3.0 * Sg + self.th)
+        else:
+            low_th = None
         noise *= 0.7 + 0.3 * duck
 
         # ---- space ----
@@ -1249,6 +1419,8 @@ class DeepSynth:
         beat_s = 60.0 / self.bpm
         mix += self.delay.process(dly * 0.5, int(self.delay_beats * beat_s * HS), 0.42 + 0.2 * D, 4200.0) * 0.5
         low = bass + sub + rm + dbass
+        if low_th is not None:
+            low = low + 0.5 * (low_th[0] + low_th[1])
         mix += np.stack([low, low])
         mix = self.mono.process(mix)
         mix = np.tanh(mix * 1.3) / 1.3
@@ -1303,8 +1475,8 @@ class DeepSynth:
             if n < B:
                 cr = np.concatenate([cr, mix[:, n:]], axis=1)
             cr = np.round(cr / q) * q
-            w = min(1.0, (self.storm - 0.2) * 1.6) * 0.75
-            mix = mix * (1.0 - w) + self.crlp.process(cr, lp_coef(2500.0 + 2500.0 * (1.0 - self.storm))) * w
+            w = min(1.0, (self.storm - 0.2) * 1.6) * 0.5
+            mix = mix * (1.0 - w) + self.crlp.process(cr, lp_coef(1500.0 + 2500.0 * (1.0 - self.storm))) * w
 
         # ---- master ----
         mix = self.glue.process(mix)
@@ -1314,6 +1486,8 @@ class DeepSynth:
         self._mg_prev = self.mg
         # quiet when the room is empty, fuller when someone is here and the tide is up
         level = 2.0 * 10.0 ** (-0.5 * (1.0 - E) ** 1.3) * (0.7 + 0.3 * _smooth(A, 0.0, 0.5)) * self.lg * OUT_TRIM
+        # the usual sound runs dim (40 %) so a storm, rising to full, really hits; the speaker stays at 100
+        level *= BASE_LEVEL + (STORM_LEVEL - BASE_LEVEL) * self.storm
         mix *= self._rg("lvl", level * self.wg, self.ramp) * (v0 + (self._vol_s - v0) * self.ramp) \
             * (mg0 + (self.mg - mg0) * self.ramp)
         mix = self.lim.process(mix)

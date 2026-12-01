@@ -27,6 +27,11 @@ h2{font-size:11px;letter-spacing:.18em;color:var(--dim);font-weight:400;margin:2
 .fps{font-size:12px;color:var(--fg);margin-right:10px}.fps small{color:var(--dim)}
 .scrn{display:inline-block;min-width:22px;height:16px;line-height:14px;text-align:center;font-size:10px;border:1.5px solid var(--faint);border-radius:2px;color:var(--faint);margin-right:6px;vertical-align:-2px;opacity:.6}
 .scrn.on{border-color:var(--ok);color:#fff;background:var(--ok);opacity:1}
+.tf{font-size:12px;color:var(--gold);margin-right:12px;letter-spacing:.06em;text-transform:lowercase;padding:4px 9px;border:1px solid var(--gold);background:transparent;border-radius:12px;vertical-align:middle}
+.tf::before{content:"mood ";color:var(--dim)}
+button.state.on{border-color:var(--gold);color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+button.state.auto::after{content:" · on its own";color:var(--dim);font-size:11px}
+button.arm{border-color:var(--red);color:var(--red)}
 .scol{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;margin-right:6px}.scol small{font-size:9px;color:var(--dim);margin-top:2px}.scol .scrn{margin-right:0}
 #bt{display:inline-block;margin-right:12px;color:var(--faint);opacity:.45;vertical-align:-3px}
 #bt svg{width:16px;height:16px;display:block}
@@ -105,7 +110,7 @@ html.crt #bt.on,html.crt #bt.idle{color:var(--fg)}
 h1{cursor:pointer}
 </style></head><body>
 
-<div class="top"><h1>INFINITE JEST · ENGINE</h1><div class="vols"><span class="vol top"><label for="vol">tv</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></span><span class="vol top" id="spkBox" title="Bluetooth speaker: not connected"><label for="spk">spk</label><input id="spk" type="range" min="0" max="100" disabled><b id="spkV">–</b></span></div><span><span id="loop" class="fps" hidden>–</span><span class="scol"><span class="scrn" id="sc1" title="screen 1 (TV)">1</span><small id="sf1">–</small></span><span class="scol"><span class="scrn" id="sc2" title="screen 2 (projector)">2</span><small id="sf2">–</small></span><span id="bt" title="Bluetooth speaker: not connected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></span></div>
+<div class="top"><h1>INFINITE JEST · ENGINE</h1><div class="vols"><span class="vol top"><label for="vol">tv</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></span><span class="vol top" id="spkBox" title="Bluetooth speaker: not connected"><label for="spk">spk</label><input id="spk" type="range" min="0" max="100" disabled><b id="spkV">–</b></span></div><span><span id="loop" class="fps" hidden>–</span><span class="scol"><span class="scrn" id="sc1" title="screen 1 (TV)">1</span><small id="sf1">–</small></span><span class="scol"><span class="scrn" id="sc2" title="screen 2 (projector)">2</span><small id="sf2">–</small></span><button id="tf" class="tf act" data-act="mood" title="mood of the day (Tagesform). Tap for a new one">–</button><span id="bt" title="Bluetooth speaker: not connected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></span></div>
 <div class="sub" id="meta">–</div>
 <div id="state">–</div>
 <div class="sub" id="inner">&nbsp;</div>
@@ -129,8 +134,10 @@ h1{cursor:pointer}
 <div class="spark" style="margin-top:8px"><div class="k"><span>heat °C</span><span id="sTempV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sTemp"></svg></div>
 
 <div class="row" style="margin-top:14px">
-<button data-cmd="blackout">blackout on/off</button>
-<button data-cmd="demo">pretend someone is here (5 min)</button>
+<button class="act" data-act="restart" id="bRestart">restart</button>
+<button class="act" data-act="poem">say a poem</button>
+<button class="act state" data-act="storm" id="bStorm">storm</button>
+<button class="act state" data-act="melancholy" id="bMel">melancholy</button>
 </div>
 
 <details id="more"><summary>details</summary>
@@ -253,7 +260,10 @@ function status(s){
   if(!d.tv)$('state').textContent=(s.phase||'–').toUpperCase();
   const iv=d.inner||{};
   $('inner').textContent=d.inner?['rooms','poems','paintings','thoughts','conversations','friends'].map(k=>`${k}: ${iv[k]??'–'}`).join(' · '):'\u00a0';
-  $('mood').textContent=d.mood?`${d.guest?'guest file':'unknown visitor'}${d.next_guest?' · next: '+d.next_guest:''} · said ${d.said??0} lines`:'\u00a0';
+  $('tf').textContent=d.tagesform||d.mood||'–';
+  for(const [id,k] of [['bStorm','storm'],['bMel','melancholy']]){const v=d[k];const on=v===true||(v&&typeof v==='object'?v.on:+v>0.05);
+    const b=$(id);b.classList.toggle('on',!!on);b.classList.toggle('auto',!!(on&&v&&typeof v==='object'&&v.by==='itself'));}
+  $('mood').textContent=d.mood?`${d.guest?'guest file':'unknown visitor'}${d.next_guest?' · next: '+d.next_guest:''} · said ${d.said??0} lines${d.restart?' · restart: '+d.restart:''}`:'\u00a0';
 }
 
 // live state + controls over the show's websocket (unchanged protocol)
@@ -266,6 +276,15 @@ function connect(){
     $('state').textContent=s.blackout?'BLACKOUT':d?(d.tv==='flow'?(d.attention>0.15?'DREAMING · SOMEONE IS NEAR':'DREAMING'):'DREAMING · IN CONVERSATION'):(s.phase||'').toUpperCase()};
 }
 const send=(cmd,arg)=>ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'control',ts:Date.now()/1000,data:{cmd,arg:arg??null}}));
+// the show's buttons. Command names in one place, so they can follow the engine's names.
+const ACT={restart:['restart',null],poem:['poem',null],storm:['storm','toggle'],melancholy:['melancholy','toggle'],mood:['mood','next']};
+document.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
+  const a=b.dataset.act;
+  if(a==='restart'){b.textContent='restarting…';setTimeout(()=>{b.textContent='restart'},8000)}   // one tap, at once (Baby: for tech and rehearsal)
+  const [cmd,arg]=ACT[a];send(cmd,arg);
+  if(b.classList.contains('state'))b.classList.toggle('on');
+  if(a==='mood')b.textContent='…';                                   // the new word arrives with the next status           // shown at once; the next status corrects it
+});
 document.querySelectorAll('button[data-cmd]').forEach(b=>b.onclick=()=>send(b.dataset.cmd,b.dataset.arg||null));
 $('ghere').onclick=()=>send('recognised',$('gid').value.trim()||null);
 $('gset').onclick=()=>send('guest',$('gid').value.trim()||null);

@@ -369,6 +369,16 @@ class Storm:
             self.end -= shift
             self.gusts = [(a - shift, b - shift, g) for a, b, g in self.gusts]
 
+    def bring(self, now: float, within: float = 5.0) -> None:
+        """Something happened that breaks a storm: the next one starts in a few seconds."""
+        if self.start is None or now > self.end:
+            self._plan(now)
+        if now < self.start - within:
+            shift = self.start - (now + within)
+            self.start -= shift
+            self.end -= shift
+            self.gusts = [(x - shift, y - shift, g) for x, y, g in self.gusts]
+
     def level(self, now: float) -> float:
         if self.start is None or now > self.end:
             if self.start is not None:
