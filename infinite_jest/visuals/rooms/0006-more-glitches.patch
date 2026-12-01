@@ -1,0 +1,56 @@
+diff --git a/infinite_jest/pi/showengine/duet.py b/infinite_jest/pi/showengine/duet.py
+index bc06f50..2477a3e 100644
+--- a/infinite_jest/pi/showengine/duet.py
++++ b/infinite_jest/pi/showengine/duet.py
+@@ -427,12 +427,13 @@ class Duet:
+             self.material.every_s = float(d.get("one_every_s", 150.0))         # few images, each held long
+             self.material.max_layers = 1                                         # one image per screen
+             self.material.one = True
+-        self._glitch_k = 0.0 if self.one else 1.0                              # no hard cuts in "one"
++        # "one": only rare small glitches in calm phases (Baby 2026-12-01: "it can be more glitches"), storms on top
++        self._glitch_k = float(d.get("calm_glitch", 0.3)) if self.one else 1.0
+         self.glitch.rate *= self._glitch_k
+         # glitch storms (Baby, 2026-12-01): calm for a long while, then a burst, then calm again.
+         # engine.state["storm"] (0..1) is the signal the music follows.
+-        self.storm = rooms_layer.Storm(calm=(float(d.get("storm_calm_min_s", 300.0)), float(d.get("storm_calm_max_s", 1800.0))),
+-                                       storm=(float(d.get("storm_min_s", 25.0)), float(d.get("storm_max_s", 100.0)))) \
++        self.storm = rooms_layer.Storm(calm=(float(d.get("storm_calm_min_s", 120.0)), float(d.get("storm_calm_max_s", 600.0))),
++                                       storm=(float(d.get("storm_min_s", 30.0)), float(d.get("storm_max_s", 120.0)))) \
+             if d.get("storms", True) else None
+         self.storm_level = 0.0
+         self.darkface = rooms_layer.DarkFace(gap=(float(d.get("darkface_gap_min_s", 60.0)), float(d.get("darkface_gap_max_s", 300.0))),
+@@ -1059,7 +1060,7 @@ class Duet:
+             self.storm_level = self.storm.level(now)
+         state["storm"] = round(self.storm_level, 3)    # the music follows this (0 calm .. 1 height of a storm)
+         self.glitch.rate = float(self.mood["glitch"]) * (0.1 + 0.9 * min(1.0, self.attention * 2.0)) * self._glitch_k \
+-            + 1.5 * self.storm_level
++            + float(self.cfg.get("storm_glitch", 3.0)) * self.storm_level
+         if self.wall is not None:                      # while the face grows, the wall dreams a little slower (CPU)
+             self.wall.fps = self.wall_fps * (0.6 if showing else 1.0)
+             # with someone there the voice, the ears and the model need the CPU: the dreams rest longer
+diff --git a/infinite_jest/pi/tests/test_duet.py b/infinite_jest/pi/tests/test_duet.py
+index b288279..dd4eed4 100644
+--- a/infinite_jest/pi/tests/test_duet.py
++++ b/infinite_jest/pi/tests/test_duet.py
+@@ -895,7 +895,7 @@ def test_one_look_is_one_image_slow_and_monochrome():
+     import numpy as np
+     from showengine import rooms_layer
+     eng, clock, duet, audio = duet_engine()
+-    assert duet.one and duet.glitch.rate == 0.0 and duet.material.max_layers == 1
++    assert duet.one and duet.glitch.rate < 0.5 and duet.material.max_layers == 1
+     a = np.random.default_rng(2).integers(0, 255, (40, 60, 3)).astype(np.uint8)
+     m = rooms_layer.duotone(a, (200, 60, 120), 1.0)
+     spread = m.astype(int).std(axis=(0, 1))
+@@ -906,10 +906,10 @@ def test_one_look_is_one_image_slow_and_monochrome():
+ def test_glitch_storms_come_and_go_and_signal_the_music():
+     import random
+     from showengine import rooms_layer
+-    st = rooms_layer.Storm(random.Random(4), calm=(300, 1800), storm=(25, 100))
++    st = rooms_layer.Storm(random.Random(4), calm=(120, 600), storm=(30, 120))
+     levels = [st.level(t * 0.5) for t in range(int(4 * 3600 / 0.5))]          # four hours
+     calm = sum(1 for x in levels if x == 0.0) / len(levels)
+-    assert 0.8 < calm < 0.995 and max(levels) > 0.5 and st.n >= 3             # mostly calm, real storms
++    assert 0.6 < calm < 0.97 and max(levels) > 0.5 and st.n >= 10             # calm more than not, many storms
+     eng, clock, duet, audio = duet_engine()
+     duet.update(eng.state, 0.0) if hasattr(duet, "update") else None
+     assert "storm" in eng.state or duet.storm is not None
