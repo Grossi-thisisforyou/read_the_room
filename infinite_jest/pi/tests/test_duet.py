@@ -1208,6 +1208,8 @@ def test_turn_taking_when_they_go_on_the_answer_is_made_again_and_nothing_is_sai
     run(eng, clock, 30, HERE_DATA)
     eng.control_hooks["hello"]()
     run(eng, clock, 8, HERE_DATA)
+    heard = iter(["i am anna", "i am anna and i came by train"])
+    duet.hearing.listen = lambda secs, done: done(next(heard, "i am anna and i came by train")) or True
     run(eng, clock, 2, SPEAKS)
     run(eng, clock, 1.0, HERE_DATA)                                # a breath
     run(eng, clock, 2, SPEAKS)                                     # ... and they go on
@@ -1215,8 +1217,28 @@ def test_turn_taking_when_they_go_on_the_answer_is_made_again_and_nothing_is_sai
     run(eng, clock, 5, HERE_DATA)
     assert audio.said == ["anna. where did the train leave from?"] and len([a for a in asked if a != "cancel"]) >= 2
     assert duet.turns == 1                                         # one turn of theirs, however many breaths
+    assert duet.echo == ["i am anna and i came by train"]          # ... and one line of theirs on the screen
     duet._forget()
     assert duet.taker.dialogue == [] and duet.profile == []
+
+
+def test_a_sound_in_between_does_not_make_the_answer_or_their_line_a_second_time():
+    """Baby, 2026-12-01 (first rehearsal): "the answers are way too slow / what is being said is
+    written 2-3 times". A cough, a chair or the music after their sentence: the words are the same,
+    so the answer already made is the answer, and their line stands once on the screen."""
+    eng, clock, duet, audio, asked = _taking()
+    run(eng, clock, 30, HERE_DATA)
+    eng.control_hooks["hello"]()
+    run(eng, clock, 8, HERE_DATA)
+    run(eng, clock, 2, SPEAKS)
+    run(eng, clock, 1.0, HERE_DATA)                                # the answer is made ...
+    run(eng, clock, 0.6, SPEAKS)                                   # ... a sound, no new words
+    run(eng, clock, 1.0, HERE_DATA)
+    run(eng, clock, 0.6, SPEAKS)                                   # ... and another
+    run(eng, clock, 6, HERE_DATA)
+    assert audio.said == ["anna. where did the train leave from?"]
+    assert len([a for a in asked if a != "cancel"]) == 1           # asked of the model once
+    assert duet.echo == ["i am anna and i came by train"] and duet.turns == 1
 
 
 def test_turn_taking_stays_silent_when_they_are_not_turned_to_it_or_nothing_good_comes():
@@ -1461,6 +1483,12 @@ def test_with_someone_there_it_thinks_and_writes_poems_silently_between_turns(tm
     eng, _, duet, audio = duet_engine(mood_file=str(tmp_path / "mood.json"), poems_dir=str(tmp_path / "p"),
                                       muse_present_every_s=240)
     calls, cancels = [], []
+    # the models take turns (first rehearsal, 2026-12-01): with only the small model there, it
+    # belongs to the conversation alone while someone is in the room
+    duet.back.muse = lambda *a, **k: calls.append("no")
+    duet._muse_present(1000.0)
+    assert calls == []
+    duet.share_small = True                                        # (a background model of its own, or the switch)
     duet.back.recite = lambda *a, **k: calls.append(("poem", k.get("avoid")))
     duet.back.muse = lambda *a, **k: calls.append(("muse", k.get("seen")))
     duet.back.cancel = lambda: cancels.append(1)
@@ -1685,9 +1713,10 @@ def test_a_question_from_the_person_gets_a_real_answer_first(monkeypatch):
             time.sleep(0.01)
         return got[0]
     m = ask("what do you see?")
-    assert m[0]["content"] == LiveWords.ANSWER and w.answering
-    assert "Answer their question first" in m[0]["content"] and "Do not answer with a question" in m[0]["content"]
-    note = m[-1]["content"]
+    assert m[0]["content"] == LiveWords.REPLY and w.answering     # the fixed text stays (it is read already) ...
+    note = m[-1]["content"]                                        # ... and the question changes the note at the end
+    assert "Answer their question first" in note and "Do not answer with a question" in note
+    assert "you are this room" in note
     assert "try to learn" not in note and "at most 8 words" not in note      # its own question and the short limit wait a turn
     assert "dark coat" in note                                               # what it may say when asked what it sees
     m = ask("i am anna")

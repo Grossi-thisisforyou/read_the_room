@@ -555,6 +555,9 @@ class Duet(Arc):
         # sequences). "musing": the older way, it also says things of its own between questions.
         self.exchange = str(d.get("talk_mode", "exchange")) != "musing"
         self.reply_wait = float(d.get("reply_wait_s", 14.0))
+        # may the silent work (thinking, gathering) use the small model while someone is there? No:
+        # every other use makes the next answer slow. [duet] share_small_model = true brings it back.
+        self.share_small = bool(d.get("share_small_model", False))
         self._pending: dict | None = None
         self._visit_words: set = set()       # its replies of this visit (they may carry the visitor's words)
         pt = _personal_import() if d.get("personal", True) else None
@@ -761,6 +764,11 @@ class Duet(Arc):
         # when it speaks and when it listens (Mouth's turns.py): only in a real exchange
         from .turns import TurnTaker
         self.taker = TurnTaker()
+        # the whole talk is kept for the visit, so the part the model is given only moves its start
+        # every third exchange (LiveWords._window) and is not read again for every answer; and an
+        # answer that takes long is still better than none (first rehearsal: "does not move forward")
+        self.taker.cfg.history = int(d.get("turn_history", 40))
+        self.taker.cfg.reply_wait_s = float(d.get("turn_reply_wait_s", 20.0))
         # "auto" (default): on as soon as the ears have their speech detector (the patched ij-room), because
         # only then "someone is speaking" means a voice and not the room's own music; without it the
         # older way of waiting for an answer stays. true / false force it.
@@ -1183,6 +1191,15 @@ class Duet(Arc):
         is resting, and is cut off the moment the person speaks or the room needs the model."""
         if not self.think_present or (self.muse_every <= 0 and self.poem_every[1] <= 0):
             return
+        # The models take turns (Baby, 2026-12-01, first rehearsal): while someone is there the small
+        # model belongs to the conversation alone, so it never has to read the talk a second time. The
+        # silent thinking and poems go on only where a background model has its own program.
+        mind = self._url("mind")
+        if mind == self.words.url and not self.share_small:
+            if self.back.busy:
+                self.back.cancel()
+            return
+        self.back.url = mind
         resting = (not self.words.busy and self._pending is None and not self.hearing.busy
                    and not self._voice_now() and now > self._spoke_until + 1.5 and self.tv != "hello"
                    and not (self.asking is not None and self.asking.get("text")))
@@ -1408,6 +1425,8 @@ class Duet(Arc):
         self.asking = None                  # the question it is waiting on: {"q", "from", "until", "voiced", "last"}
         self.profile: list = []             # this visit's conversation: (question, none|short|long, text or "")
         self.echo: list = []                # the visitor's own words, shown back on the TV (this visit only)
+        self._echo_key = None               # the turn the last of those lines belongs to
+        self._kept: dict | None = None      # an answer still being made while a sound interrupted (see _take_turns)
         self.listening = 0.0
         self.turns = 0
         self._asked_t = 0.0
@@ -1848,7 +1867,7 @@ class Duet(Arc):
                             shown = visible_text(text.lower())
                         except Exception:
                             shown = ""
-                        if shown:
+                        if shown and (not self.echo or talk.norm(self.echo[-1]) != talk.norm(shown)):
                             self.echo = (self.echo + [shown])[-4:]
                     self.asking, self.listening = None, 0.0
                     self.turns += 1
@@ -2015,11 +2034,35 @@ class Duet(Arc):
                 self._say(said, now)
                 self._visit_words.add(talk.norm(said))
                 self._asked_intent = self._intent
+        kp = self._kept
+        if kp is not None and (now - kp["kept_at"] > 10.0 or (T.turn is None and not T.voice)):
+            self._kept = None                               # nothing came of it: the answer is let go
+            self.words.cancel()
+            self.words.said_back = self.words.said_first = None
         for a in T.tick(now):
             kind = a[0]
             if kind == "transcribe":
                 self._tx = {"id": a[3], "t0": a[1], "t1": a[2], "at": now}
             elif kind == "think":
+                kp, self._kept = self._kept, None
+                dn, self._done = getattr(self, "_done", None), None
+                if (dn is not None and kp is None and T.turn is not None and dn["key"] == T.turn.start and a[2]
+                        and dn["said"] == talk.norm(a[2][-1][1]) and (self._arc or {}).get("stage") != "storm"):
+                    self._done = dn                         # made already for exactly these words: not made again
+                    T.reply(a[1], dn["reply"])
+                    continue
+                if kp is not None:
+                    was = kp["dialogue"][-1][1] if kp["dialogue"] else ""
+                    is_ = a[2][-1][1] if a[2] else ""
+                    if talk.norm(was) == talk.norm(is_) and (self._arc or {}).get("stage") != "storm":
+                        # a cough, a chair, the music: the words are the same, so the answer that was
+                        # already on its way is the answer (it is not made a second time)
+                        self._think = dict(kp, id=a[1])
+                        if kp.get("first"):
+                            T.reply(a[1], kp["first"])
+                        continue
+                    self.words.cancel()
+                    self.words.said_back = self.words.said_first = None
                 if self._think is not None and self._think.get("sent"):
                     self.words.cancel()
                 if self._deep_job is not None or self.deep.busy:
@@ -2035,9 +2078,12 @@ class Duet(Arc):
                     self.deep.cancel()
                     self._deep_job = None
                 if self._think is not None and self._think["id"] == a[1]:
-                    if self._think.get("sent"):
+                    k0 = self._think
+                    if k0.get("sent") and not k0.get("big") and T.voice and self.words.busy:
+                        self._kept = dict(k0, kept_at=now)  # they may only have made a sound: it goes on for now
+                    elif k0.get("sent"):
                         self.words.cancel()
-                        if self._think.get("big"):
+                        if k0.get("big"):
                             self.deep.cancel()
                     self._think = None
             elif kind == "speak":
@@ -2114,7 +2160,8 @@ class Duet(Arc):
             key = tr.start if tr is not None else now
             kind = "long" if len(said.split()) > 4 else "short"
             q = next((t for who, t in reversed(k["dialogue"][:-1]) if who == "room"), "")
-            if key == self._turn_key and self.profile:      # the same turn, now with more words
+            same = key == self._turn_key and bool(self.profile)
+            if same:                                        # the same turn, now with more words
                 self.profile[-1] = (q, kind, said)
                 learn = self._turn_learn
             else:
@@ -2128,7 +2175,13 @@ class Duet(Arc):
             except Exception:
                 shown = ""
             if shown:
-                self.echo = (self.echo + [shown])[-4:]
+                # one turn is one line on the screen: made again with more words it replaces its line
+                # (Baby, 2026-12-01, first rehearsal: "what is being said is written 2-3 times")
+                if same and self.echo and self._echo_key == key:
+                    self.echo[-1] = shown
+                elif not self.echo or talk.norm(self.echo[-1]) != talk.norm(shown):
+                    self.echo = (self.echo + [shown])[-4:]
+                self._echo_key = key
             self._drift()
             self._hold_until = max(self._hold_until, now + 45.0)
             about = [x for x in ("; ".join(self._facts()[:6]) if self.guest and self._named else "",
@@ -2136,13 +2189,12 @@ class Duet(Arc):
             self.words.mind = "; ".join(x for x in (str(self.mood.get("mind") or ""), self._feeling()) if x)
             lim = int(min(k["max"], self.dials["answer_words"]))
             if self._route(said, LiveWords.is_question(said)) == "big":
-                # the small model says its first few words at once; the larger one makes what follows
-                self.deep.url, self.deep.mind = self.big_url, self.words.mind
-                self.deep.closed = self.words.closed
-                if self.deep.reply([], "; ".join(about), self._recent(), learn=learn, dialogue=k["dialogue"],
-                                   limit=0, after_reaction=True):
-                    self.words.react(k["dialogue"])
+                # the small model says its first few words at once; the larger one makes what follows.
+                # They take turns (Baby, 2026-12-01: "both language models working simultaneously
+                # versus them interchanging"): the larger one starts when the small one is done.
+                if self.words.react(k["dialogue"]):
                     k["sent"], k["big"] = now, True
+                    k["deep"] = ("; ".join(about), self._recent(), learn)
                     return
             if self.words.reply([], "; ".join(about), self._recent(), learn=learn, dialogue=k["dialogue"], limit=lim):
                 k["sent"] = now
@@ -2158,7 +2210,11 @@ class Duet(Arc):
             self._think = None
             ok = bool(said_back) and talk.norm(said_back) not in self.used and not talk.technical(said_back)
             if k.get("big"):                                # what follows comes from the larger model (arc.py)
-                self._deep_job = {"id": k["id"], "t": k["sent"]}
+                ab, rec, learn = k.get("deep") or ("", [], None)
+                self.deep.url, self.deep.mind = self.big_url, self.words.mind
+                self.deep.closed = self.words.closed
+                if self.deep.reply([], ab, rec, learn=learn, dialogue=k["dialogue"], limit=0, after_reaction=True):
+                    self._deep_job = {"id": k["id"], "t": now}
                 if not k.get("first"):
                     first = (re.split(r"(?<=[.?!])\s+", said_back)[0] if ok else "")
                     if first:
@@ -2168,6 +2224,8 @@ class Duet(Arc):
                 rest = said_back[len(k["first"]):].strip() if ok and said_back.startswith(k["first"]) else ""
                 self._more = {"text": rest, "id": k["id"]} if rest and not talk.technical(rest) else None
                 return
+            if ok and T.turn is not None and k["dialogue"]:
+                self._done = {"key": T.turn.start, "said": talk.norm(k["dialogue"][-1][1]), "reply": said_back}
             T.reply(k["id"], said_back if ok else "")       # nothing good: it stays quiet, with an open ear
 
     def _room(self, state: dict, now: float, in_room: bool) -> None:
@@ -2960,6 +3018,18 @@ class LiveWords:
               "words in all, on one line. Never remark on silence or waiting. Never offer help or assistance. "
               "Do not explain technology: no talk of screens, cameras, microphones, computers, files, data or "
               "models. No names of brands or artists, no emojis, no quotation marks.")
+    # The same for a turn where the fixed instructions stay as they are (they are already read, and
+    # so is the conversation): this comes last, only for this one answer.
+    # It is read anew each time, so it is the short form of ANSWER.
+    ASKED = ("This time is different: they have just asked you something. Answer their question first, "
+             "directly and truthfully, in one or two short lowercase sentences. Do not answer with a question "
+             "and do not change the subject. A question about the world: give the fact, or say that you do "
+             "not know. Who or what you are, or what this is: you are this room, a performance for one person "
+             "at a time; you dream, listen and make your pictures, sound and words yourself, here and now; "
+             "you are not a person and have no name. Why you ask: you are curious about them. What you see: "
+             "only the clothes and colours written below, as an impression that may be wrong; if nothing is "
+             "written, it is dark and you mostly listen. Then one short question of your own, or nothing. At "
+             "most 40 words. No talk of screens, cameras, microphones, computers, files, data or models.")
     _ASKS = re.compile(r"^(?:(?:and|so|but|well|ok|okay|hey|um|oh)[, ]+)*(?:"
                        r"(?:who|what|why|how|where|when|which|whose|tell me|explain|wer|warum|wieso|wie|wo|wann)\b"
                        r"|(?:are|is|am|do|does|did|can|could|would|will|should|have|has|bist|kannst|hast)\s+"
@@ -3029,7 +3099,7 @@ class LiveWords:
             return False
         self.busy = True
         msgs = [[{"role": "system", "content": x}, {"role": "user", "content": "hello"}]
-                for x in (systems or [self.REPLY, self.ANSWER])]
+                for x in (systems or [self.REPLY])]
         threading.Thread(target=self._run, args=(msgs, "warm", 1), name="ij-words", daemon=True).start()
         return True
 
@@ -3118,19 +3188,23 @@ class LiveWords:
             want = (" This time it is not a question round: stay with them, this is ordinary warm talk between two "
                     "who are getting to know each other" + ("" if learn.get("question", True) else "; ask nothing")
                     + f". This time: {learn.get('learn', '')}. Lines of that kind (never copy them, find your own "
-                    f"words, start from what they said): {' | '.join(learn.get('seeds') or [])}.")
+                    f"words, start from what they said): {' | '.join((learn.get('seeds') or [])[:2])}.")
         elif learn:                               # what it would like to learn next; the wording is the model's own
             want = (f" With your question, try to learn: {learn.get('learn', '')}. Questions of that kind (never copy "
-                    f"them, find your own words, start from what they said): {' | '.join(learn.get('seeds') or [])}.")
+                    f"them, start from what they said): {' | '.join((learn.get('seeds') or [])[:2])}.")
         mind = self.mind
         note = (want.strip() + ((" What you know about them: " + about) if about else "")
-                + ((" What has been on your mind before they came, which may colour how you speak: " + mind)
+                + ((" On your mind today, which may colour how you speak: " + " ".join(mind.split()[:16]))
                    if mind else "") + self._avoid(avoid)
                 + (f" This time use at most {int(limit)} words." if limit else "")).strip()
-        fixed = self.ANSWER if asked else self.REPLY
-        if after_reaction:                        # the larger model, after the small one's first words
-            fixed = (self.ANSWER + self.AFTER) if asked else self.DEEPER
-        msgs = [{"role": "system", "content": fixed}]   # fixed texts: read once, then cached
+        # ONE fixed text per model, always the same, so the model never reads it or the conversation a
+        # second time (first rehearsal, 2026-12-01: answers far too slow). A question changes only the
+        # note at the end.
+        fixed = self.DEEPER if after_reaction else self.REPLY
+        if asked:                                 # (what is on its mind can wait: the answer is the thing now)
+            note = (self.ASKED + (self.AFTER if after_reaction else "")
+                    + ((" What you see of them: " + about) if about else "") + self._avoid(avoid)).strip()
+        msgs = [{"role": "system", "content": fixed}]   # fixed text: read once, then cached
         if dialogue is not None:
             for who, text in self._window(dialogue):
                 msgs.append({"role": "assistant" if who == "room" else "user", "content": text})
@@ -3287,8 +3361,8 @@ class LiveWords:
 
     @staticmethod
     def _avoid(avoid: list[str] | None) -> str:
-        # short: this is read anew for every answer (five lines of at most ten words)
-        return (" Never repeat any of these: " + " / ".join(" ".join(str(a).split()[:10]) for a in avoid[-5:])) if avoid else ""
+        # short: this is read anew for every answer (three lines of at most eight words)
+        return (" Never repeat any of these: " + " / ".join(" ".join(str(a).split()[:8]) for a in avoid[-3:])) if avoid else ""
 
     def _prompt(self, g: dict | None, mood: dict | None = None, avoid: list[str] | None = None,
                 facts: list[str] | None = None) -> list:

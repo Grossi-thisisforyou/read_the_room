@@ -135,11 +135,12 @@ html.mx.storm h1,html.mx.storm #state{color:var(--red);text-shadow:0 0 8px rgba(
 #arc{display:flex;gap:4px;margin:6px 0 10px}#arc span{flex:1;text-align:center;font-size:11px;padding:5px 0;border:1px solid var(--line,#333);color:var(--dim);border-radius:6px;white-space:nowrap}
 #arc.live span[data-ph]:not([data-ph=hello]){cursor:pointer}#arc span[data-ph=end]{flex:.7}
 #arc span.past{color:var(--fg);opacity:.55}#arc span.now{color:var(--bg,#000);background:var(--fg);border-color:var(--fg);opacity:1;font-weight:600}
-.dg{margin:8px 0}.dg>b{display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:3px}.dg.now>b{color:var(--fg)}
+.dg{margin:2px 0;border-bottom:1px solid var(--line)}.dg>summary{cursor:pointer;padding:7px 0;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}.dg>summary small{float:right;text-transform:none;letter-spacing:0}.dg.now>summary{color:var(--fg)}.dg[open]{padding-bottom:6px}
 .dl{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:13px}.dl span{flex:1;min-width:0}.dl em{font-style:normal;min-width:64px;text-align:right;font-variant-numeric:tabular-nums}.dl em.ch{color:var(--gold)}
 .dl button{min-width:66px;padding:4px 7px;font-size:11.5px;white-space:nowrap}.dl button.rs{min-width:0;padding:4px 5px;font-size:11px;color:var(--dim)}
 html.mx #arc span{border-radius:0;border-style:dashed}html.mx #arc span.now{border-style:solid}
 @media(max-width:480px){#arc span{font-size:9.5px}}
+#sum.hot{color:var(--red)}
 #tty{display:none;white-space:pre;font-size:12.5px;line-height:1.45;overflow-x:auto;margin:10px 0 0;color:var(--fg)}
 html.mx-tty #tty{display:block}html.mx-tty #gfx{display:none}
 #tty .r{color:var(--red);text-shadow:0 0 6px rgba(255,59,59,.8)}#tty .d{color:var(--dim)}#tty .f{color:var(--faint)}#tty .b{color:#c8ffd6}
@@ -153,12 +154,31 @@ html.mx-log #log{display:block}
 
 <div class="top"><h1>INFINITE JEST · ENGINE<span class="cur"></span></h1><div class="vols"><span class="vol top"><label for="vol">tv</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></span><span class="vol top" id="spkBox" title="Bluetooth speaker: not connected"><label for="spk">spk</label><input id="spk" type="range" min="0" max="100" disabled><b id="spkV">–</b></span></div><span><span id="loop" class="fps" hidden>–</span><span class="scol"><span class="scrn" id="sc1" title="screen 1 (TV)">1</span><small id="sf1">–</small></span><span class="scol"><span class="scrn" id="sc2" title="screen 2 (projector)">2</span><small id="sf2">–</small></span><span id="ppl" title="how many people the Pi counts in the room now">people <b id="pplN">–</b></span><button id="tf" class="tf act" data-act="mood" title="mood of the day (Tagesform). Tap for a new one">–</button><span id="bt" title="Bluetooth speaker: not connected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></span></div>
 <div id="gfx">
-<div class="sub" id="meta">–</div>
 <div id="state">–</div>
 <div class="sub" id="inner">&nbsp;</div>
 <div id="log" aria-live="polite"></div>
 
 
+
+</div>
+<pre id="tty"></pre>
+<div class="row" id="btns" style="margin-top:14px">
+<button class="act" data-act="restart" id="bRestart">restart</button>
+<button class="act" data-act="poem">say a poem</button>
+<button class="act state" data-act="storm" id="bStorm">storm</button>
+<button class="act state" data-act="melancholy" id="bMel">melancholy</button>
+<button class="act" data-act="music" id="bMusic" title="next music">music</button>
+<button class="act" data-act="page" id="bPage" title="show this look at the main address">use this page</button>
+</div>
+
+<div id="reh"><h2>Rehearsal <small id="rehT">no visit</small></h2>
+<div id="arc"></div>
+<div id="dials"><div class="sub">timing dials arrive with the next kit</div></div>
+</div>
+
+<div class="sub" id="sum" style="margin-top:14px">&nbsp;</div>
+<details id="more"><summary>machine and more</summary>
+<div class="sub" id="meta">–</div>
 <h2>Processor</h2>
 <div class="tile proc"><div class="v" id="cpu">–</div><div style="flex:1;min-width:0"><div class="meter"><i id="cpuM"></i></div><div class="n" id="cpuS" style="min-height:0;margin-top:6px">&nbsp;</div></div></div>
 <div class="cores" id="cores" style="margin-top:8px"></div>
@@ -175,24 +195,7 @@ html.mx-log #log{display:block}
 <h2>Last 10 minutes</h2>
 <div class="spark"><div class="k"><span>processor %</span><span id="sCpuV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sCpu"></svg></div>
 <div class="spark" style="margin-top:8px"><div class="k"><span>heat °C</span><span id="sTempV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sTemp"></svg></div>
-
-</div>
-<pre id="tty"></pre>
-<div class="row" id="btns" style="margin-top:14px">
-<button class="act" data-act="restart" id="bRestart">restart</button>
-<button class="act" data-act="poem">say a poem</button>
-<button class="act state" data-act="storm" id="bStorm">storm</button>
-<button class="act state" data-act="melancholy" id="bMel">melancholy</button>
-<button class="act" data-act="music" id="bMusic" title="next music">music</button>
-<button class="act" data-act="page" id="bPage" title="show this look at the main address">make this the main page</button>
-</div>
-
-<div id="reh"><h2>Rehearsal <small id="rehT">no visit</small></h2>
-<div id="arc"></div>
-<div id="dials"><div class="sub">timing dials arrive with the next kit</div></div>
-</div>
-
-<details id="more"><summary>details</summary>
+<h2>Visit</h2>
 <div class="sub" id="mood">&nbsp;</div>
 <div class="legend">System and the rest: <span id="bsys">–</span>.</div>
 <div class="grid" style="margin-top:8px">
@@ -214,7 +217,7 @@ html.mx-log #log{display:block}
 <div class="row">
 <input id="gid" placeholder="guest folder name" size="16"><button id="gset">next: this guest</button><button id="ghere">this guest is here</button>
 </div>
-<div class="foot">100% = all four cores. The page asks the Pi every 3 s, only while open. Volume = TV master (music and voice), 50% at every power-on.</div>
+<div class="foot">100% = all four cores. The page asks the Pi every 3 s, only while open. Volumes start at TV 75%, speaker 25% at every power-on.</div>
 </details>
 
 <script>
@@ -238,6 +241,7 @@ function machine(m){
   be.className=bt.connected?(bt.music?'on':'idle'):'';
   be.title=bt.connected?(bt.music?'Bluetooth speaker connected, music playing to it':'Bluetooth speaker connected, music not on it'):(bt.radio===false?'Bluetooth off':'Bluetooth speaker: not connected');
   T.M=m;const c=m.cpu||{};
+  {const me=m.mem||{};$('sum').textContent=`processor ${c.pct!=null?c.pct.toFixed(0)+'%':'–'} · heat ${c.temp_c!=null?c.temp_c.toFixed(0)+'°C':'–'} · memory ${me.used_mb?gb(me.used_mb)+' GB':'–'}${c.throttle&&c.throttle!=='ok'?' · '+c.throttle:''}`;$('sum').classList.toggle('hot',(c.temp_c||0)>=80||(c.throttle&&c.throttle!=='ok'))}
   (m.screens||[]).forEach((x,i)=>LOG.watch('scr'+i,!!x.connected,v=>[`screen ${i+1} (${x.name}) ${v?'connected':'gone'}`,!v]));
   LOG.watch('bt',!!(m.bluetooth||{}).connected,v=>[`bluetooth speaker ${v?'connected':'lost'}`,!v]);
   LOG.watch('hot',((m.cpu||{}).temp_c||0)>=78,v=>v?[`heat ${(m.cpu||{}).temp_c}C: close to slowing down`,true]:['heat back to normal',false]);
@@ -320,12 +324,12 @@ function status(s){
   else{$('loop').innerHTML=s.fps!=null?s.fps.toFixed(1)+'<small> fps</small>':'–';$('loopN').textContent='per-loop split arrives once a minute'}
   if(!d.tv)$('state').textContent=(s.phase||'–').toUpperCase();
   const iv=d.inner||{};lastPoems=iv0(d);
-  $('inner').textContent=d.inner?['rooms','poems','paintings','thoughts','conversations','friends'].map(k=>`${k}: ${iv[k]??'–'}`).join(' · '):'\u00a0';
+  $('inner').textContent=d.inner?['poems','rooms','conversations'].map(k=>`${k}: ${iv[k]??'–'}`).join(' · '):'\u00a0';
   $('tf').textContent=d.tagesform||d.mood||'–';
   const ppl=d.people!=null?+d.people:(d.present?null:0);
   $('pplN').textContent=ppl==null?'1+':ppl;$('ppl').classList.toggle('some',!!(ppl||d.present));
   if(d.music)$('bMusic').textContent='music: '+d.music;
-  if(d.page){const me=d.page===PAGE_ID;$('bPage').textContent=me?'this is the main page':'make this the main page';$('bPage').classList.toggle('on',me)}
+  if(d.page){const me=d.page===PAGE_ID;$('bPage').textContent=me?'main page':'use this page';$('bPage').classList.toggle('on',me)}
   LOG.watch('people',ppl,(v,p)=>v==null||p===undefined?null:(v>p?[`${v-p===1?'someone came in':(v-p)+' people came in'}: ${v} in the room`,false]:v<p?[v?`someone left: ${v} in the room`:'the room is empty again',false]:null));
   LOG.watch('level',d.level??null,(v,p)=>v!=null&&p!=null&&v!==p?[`closeness ${p} -> ${v}${v>p?' (opening up)':''}`,false]:null);
   LOG.watch('music',d.music||'',(v,p)=>v&&p?[`music: ${v}`,false]:null);
@@ -410,18 +414,18 @@ const ARC=[['hello','hello'],['level1','1'],['level2','2'],['level3','3'],['stor
 function phaseNow(d){if(d.phase_now)return d.phase_now==='empty'?null:d.phase_now;if(d.visit_s==null)return null;if(d.ending)return 'thanks';
   const on=v=>v&&typeof v==='object'?v.on:!!v;if(on(d.storm))return 'storm';if(on(d.melancholy)&&d.poem_button==='writing')return 'poem';
   const l=+d.level||0;return l<=0?'hello':'level'+Math.min(3,l)}
-const REH={sig:'',pend:{},
+const REH={sig:'',pend:{},open:{},
   render(d){const ph=phaseNow(d),i=ph==='after'?ARC.length:ARC.findIndex(a=>a[0]===ph);
     $('rehT').textContent=d.visit_s!=null?`visit ${vtime(d.visit_s)}${d.level!=null?' · closeness '+d.level+'/4':''} · ${d.people??'–'} in the room`:'no visit';
     $('arc').innerHTML=ARC.map(([k,n],j)=>`<span data-ph="${k}" title="${j?'jump the running visit here':''}" class="${j===i?'now':j<i?'past':''}">${n}</span>`).join('')+`<span data-ph="end" title="end the visit as if they left">end</span>`;$('arc').classList.toggle('live',d.visit_s!=null);
     const ds=d.dials;if(!Array.isArray(ds)||!ds.length)return;
     const sig=JSON.stringify(ds.map(x=>[x.key,x.value]))+ph;if(sig===this.sig)return;this.sig=sig;
     const order=ARC.map(a=>a[0]).concat(['any']),g={};ds.forEach(x=>{const k=order.includes(x.phase)?x.phase:'any';(g[k]=g[k]||[]).push(x)});
-    const nm=Object.fromEntries(ARC);nm.any='whole visit';
-    $('dials').innerHTML=order.filter(k=>g[k]).map(k=>`<div class="dg${k===ph?' now':''}"><b>${nm[k]}</b>`+g[k].map(x=>{
+    const nm=Object.fromEntries(ARC);nm.any='whole visit';nm.level1='level 1';nm.level2='level 2';nm.level3='level 3';
+    $('dials').innerHTML=order.filter(k=>g[k]).map(k=>{const nch=g[k].filter(x=>x.default!=null&&x.value!==x.default).length,op=REH.open[k]??(k===ph);return `<details class="dg${k===ph?' now':''}" data-g="${k}"${op?' open':''}><summary>${nm[k]}<small>${g[k].length} · ${nch?nch+' changed':'default'}</small></summary>`+g[k].map(x=>{
       const ch=x.default!=null&&x.value!==x.default;
-      return `<div class="dl"><span>${x.label||x.key}</span><button data-dk="${x.key}" data-dd="-1">${ends(x)[0]}</button><em class="${ch?'ch':''}">${fmtD(x)}</em><button data-dk="${x.key}" data-dd="1">${ends(x)[1]}</button><button class="rs" data-dk="${x.key}" data-dd="0" title="back to ${x.default}"${ch?'':' style="visibility:hidden"'}>reset</button></div>`}).join('')+'</div>').join('')
-      +'<div class="row" style="margin-top:6px"><button class="act" id="dReset">reset all timing</button></div><div class="sub">changes work at once and are remembered. tap a phase above to jump the visit there</div>';
+      return `<div class="dl"><span>${x.label||x.key}</span><button data-dk="${x.key}" data-dd="-1">${ends(x)[0]}</button><em class="${ch?'ch':''}">${fmtD(x)}</em><button data-dk="${x.key}" data-dd="1">${ends(x)[1]}</button><button class="rs" data-dk="${x.key}" data-dd="0" title="back to ${x.default}"${ch?'':' style="visibility:hidden"'}>reset</button></div>`}).join('')+'</details>'}).join('')
+      +'<div class="row" style="margin-top:6px"><button class="act" id="dReset">reset all timing</button></div><div class="sub">changes work at once and stay saved · tap a phase above to jump there</div>';
     this.ds=Object.fromEntries(ds.map(x=>[x.key,x]))},
   click(b){const x=this.ds&&this.ds[b.dataset.dk];if(!x)return;const dd=+b.dataset.dd;
     let v=dd===0?x.default:+x.value+dd*(+x.step||1);if(x.min!=null)v=Math.max(+x.min,v);if(x.max!=null)v=Math.min(+x.max,v);
@@ -432,7 +436,7 @@ const ends=x=>Array.isArray(x.ends)&&x.ends.length===2?x.ends:/_at$/.test(x.key)
 const fmtD=x=>{const v=+x.value,u=x.unit||'';return (u==='s'&&v>=90?vtime(v):(Number.isInteger(v)?v:v.toFixed(2))+(u?' '+u:''))};
 $('arc').addEventListener('click',e=>{const t=e.target.closest('span[data-ph]');if(!t||t.dataset.ph==='hello'||!$('arc').classList.contains('live'))return;
   send('phase',t.dataset.ph);LOG.add('> jump: '+t.textContent,false)});
-$('dials').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+$('dials').addEventListener('click',e=>{const sm=e.target.closest('summary');if(sm){const g=sm.parentNode;REH.open[g.dataset.g]=!g.open;return}const b=e.target.closest('button');if(!b)return;
   if(b.id==='dReset'){send('dial','reset');REH.sig='';LOG.add('> all timing back to default',false);return}REH.click(b)});
 
 const DEFAULT_LOOK='green',PAGE_ID='a';
@@ -467,15 +471,8 @@ const T={M:null,S:null,typed:false,
     L.push(`MODELS ${['small','big','mind'].map(k=>mo[k]?k.toUpperCase():'<span class="f">'+k+'</span>').join(' ')}${d.music?'  MUSIC '+d.music:''}`);
     L.push(`      ${iv.poems??0} poems · ${iv.rooms??'–'} rooms · ${iv.conversations??'–'} conversations`);
     L.push('');
-    const cp=c.pct??0,hot=cp>=90;
-    L.push(`CPU   ${this.bar(cp,100,W,hot)} ${hot?'<span class="r">':''}${R(cp.toFixed(0),3)}%${hot?'</span>':''}  load ${(c.load||[]).map(x=>x.toFixed(1)).join(' ')}`);
-    (c.cores||[]).forEach((v,i)=>L.push(` c${i}   ${this.bar(v,100,W,v>=90)} ${R(v.toFixed(0),3)}%  ${(c.mhz||[])[i]||''}MHz`));
-    const t=c.temp_c;L.push(`HEAT  ${t==null?'–':(t>=80?'<span class="r">':'')+t.toFixed(1)+'C'+(t>=80?'</span>':'')}   MEM ${me.used_mb?gb(me.used_mb)+'/'+gb(me.total_mb)+'G':'–'}   FAN ${c.fan_rpm??'–'}rpm   ${c.throttle&&c.throttle!=='ok'?'<span class="r">'+c.throttle+'</span>':''}`);
-    L.push('');L.push('<span class="d">BUDGET (cores)</span>');
-    const SHORT={'show engine':'engine','senses: listening + seeing':'senses','painter':'painter','interaction + mediation':'interaction'};
-    (window._B||[]).forEach(([n0,dsc,b,u])=>{const n=SHORT[n0]||n0;const over=u!=null&&u>b*1.02;L.push(` ${P(n,13)} ${this.bar(u||0,b*1.5,W>14?18:12,over)} ${over?'<span class="r">':''}${u==null?' –  ':u.toFixed(2)}/${b}${over?' OVER</span>':''}`)});
-    L.push('');L.push('<span class="d">WHERE THE LOAD GOES (% of the Pi)</span>');
-    (m.aspects||[]).forEach(a=>L.push(` ${P((ASP[a.key]||a.name).toLowerCase(),16)} ${R(a.pct.toFixed(1),5)}%  ${this.bar(a.pct,40,W>14?16:8,false)} ${R(a.mem_mb>=1024?gb(a.mem_mb)+'G':a.mem_mb+'M',6)}`));
+    const cp=c.pct??0,hot=cp>=90,t=c.temp_c;
+    L.push(`CPU  ${this.bar(cp,100,W,hot)} ${hot?'<span class="r">':''}${R(cp.toFixed(0),3)}%${hot?'</span>':''}   HEAT ${t==null?'–':(t>=80?'<span class="r">':'')+t.toFixed(0)+'C'+(t>=80?'</span>':'')}${c.throttle&&c.throttle!=='ok'?'  <span class="r">'+c.throttle+'</span>':''}`);
     L.push('');L.push('<span class="d">root@inartwetrust:~$</span> <span class="cur"></span>');
     const html=L.join('\n'),el=$('tty');
     if(!this.typed){this.typed=true;typeOut(el,html,1400)}else if(!el._tt||el.textContent.length>=el.innerText.length)el.innerHTML=html}};

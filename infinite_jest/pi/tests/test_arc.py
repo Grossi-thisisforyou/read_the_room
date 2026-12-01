@@ -309,7 +309,7 @@ def test_the_models_get_a_stable_start_of_the_talk_and_short_notes():
     assert all(8 <= len(LiveWords._window(d[:n])) <= 14 for n in range(13, 40))
     assert LiveWords._window(d[:9]) == d[:9]
     note = LiveWords._avoid(["one two three four five six seven eight nine ten eleven twelve"] * 9)
-    assert note.count("/") == 4 and "eleven" not in note
+    assert note.count("/") == 2 and "nine" not in note
 
 
 if __name__ == "__main__":
@@ -323,3 +323,36 @@ if __name__ == "__main__":
             if w in ("warm",):
                 continue
             print("%5.0f s  %-26s %s" % (t, w, d))
+
+
+def test_from_answer_to_answer_the_model_has_read_everything_but_the_last_lines(monkeypatch):
+    """First rehearsal, 2026-12-01: "the answers are way too slow". What the model is sent for one
+    answer begins exactly like what it was sent for the answer before (the fixed text and the talk so
+    far), also right after a question of theirs, so only the new lines are read."""
+    w = LiveWords("http://127.0.0.1:9/none")
+    got = []
+    monkeypatch.setattr(w, "_run", lambda msgs, kind, *a: got.append(msgs))
+    talk_ = [("room", "hello. who are you?")]
+    says = ["i am anna", "what are you?", "a nurse, for twelve years", "why do you ask?", "i like it here",
+            "my mother's kitchen", "who made you?", "yes", "by train", "it rained"]
+    sent = []
+    for i, s in enumerate(says):
+        talk_.append(("person", s))
+        w.busy = False
+        got.clear()
+        assert w.reply([], "", ["an old line"], learn={"learn": "x", "seeds": ["a", "b", "c"]}, dialogue=list(talk_), limit=12)
+        import time
+        for _ in range(100):
+            if got:
+                break
+            time.sleep(0.01)
+        sent.append(got[0])
+        talk_.append(("room", "room line %d?" % i))
+    moved = 0
+    for a, b in zip(sent, sent[1:]):
+        assert a[0] == b[0] == {"role": "system", "content": LiveWords.REPLY}
+        if b[:len(a) - 1] == a[:-1]:                       # all but the note at the end was read already
+            continue
+        moved += 1                                         # (the start of the talk moved on: every third exchange)
+    assert moved <= 2
+    assert "c" not in sent[0][-1]["content"].split("of that kind")[-1].split("|")[-1].strip(". ")   # two examples, not three

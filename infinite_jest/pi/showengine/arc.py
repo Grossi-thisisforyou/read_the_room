@@ -345,7 +345,7 @@ class Arc:
             self.words.warm()
             if self.watch.up.get("big") and not self.deep.busy:
                 self.deep.url = self.big_url
-                self.deep.warm([self.deep.DEEPER, self.deep.ANSWER + self.deep.AFTER])
+                self.deep.warm([self.deep.DEEPER])
         if self.tv == "flow":
             return
         if self._talk_t0 is None:
@@ -503,7 +503,11 @@ class Arc:
         if not (fresh >= 2 or (fresh >= 1 and now - self._gather_t > 70.0)):
             return
         url = self._url("mind", "big")
-        if url == self.words.url:                           # only the small model: in its idle moments, rarely
+        if url == self.words.url and not self.share_small:
+            # only the small model is there, and while someone is there it belongs to the conversation
+            # alone (the models take turns): what they said already chooses the rooms without a model
+            return
+        if url == self.words.url:                           # (share_small_model: in its idle moments, rarely)
             if self.words.busy or self._think is not None or now < self._spoke_until or now - self._gather_t < 120.0 \
                     or self._voice_now():
                 return
