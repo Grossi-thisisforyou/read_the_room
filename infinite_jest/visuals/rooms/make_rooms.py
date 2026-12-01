@@ -36,6 +36,20 @@ sys.path.insert(0, HERE)
 import rooms  # noqa: E402
 
 PAUSE_FILE = "/tmp/infinite_jest_busy"
+WISH_FILE = "/dev/shm/ij-room-wish.json"     # written by the show: room and colour TAGS only, never words
+
+
+def read_wish(path):
+    """What the last visits shared, as tags ({"rooms": {...}, "palettes": {...}}), or None.
+    It lives in memory (/dev/shm) and is gone at every restart."""
+    if not path:
+        return None
+    try:
+        with open(path) as f:
+            w = json.load(f)
+        return w if isinstance(w, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def log(msg):
@@ -155,7 +169,7 @@ class Fake:
 def make_one(painter, a, deck, rng):
     import grade
     from PIL import Image
-    pr = rooms.make(deck=deck, palette=a.palette)
+    pr = rooms.make(deck=deck, palette=a.palette, wish=read_wish(a.wish_file))
     seed = rng.randrange(2 ** 31 - 1)
     name = "%s_%d" % (time.strftime("%Y%m%d-%H%M%S"), seed)
     if a.dry_run:
@@ -203,6 +217,7 @@ def main(argv=None):
     p.add_argument("--strength", type=float, default=0.65, help="how far the palette grade pulls (0-1)")
     p.add_argument("--palette", choices=sorted(rooms.PALETTES), help="force one palette")
     p.add_argument("--seed", type=int)
+    p.add_argument("--wish-file", default=WISH_FILE, help="tags from the show's last visits ('' = ignore)")
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
     a.bank = os.path.abspath(os.path.expanduser(a.bank))
