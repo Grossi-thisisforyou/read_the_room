@@ -183,6 +183,13 @@ class Search(unittest.TestCase):
         self.assertEqual(w.search('"Mara Lindqvist"'), [])
         self.assertIn("blocked", w.log[-1][1])
 
+    def test_own_cv_lines_never_vote_and_legal_pages_are_not_read(self):
+        self.assertEqual(rules.speaker("Lead roles at the theatre, a scholarship and a youth workshop.", own_site=True)[1], 0.0)
+        self.assertEqual(rules.speaker("I teach a youth workshop every week.", own_site=True)[1], 1.0)
+        links = web.same_site_links('<a href="/terms.html">t</a><a href="/visit.html">v</a><a href="/work.html">w</a>',
+                                    "https://m.example/")
+        self.assertEqual(links, ["https://m.example/work.html"])
+
     def test_pictures_are_not_pages(self):
         links = web.same_site_links('<a href="/img/a.jpg">x</a><a href="/about.html">y</a>', "https://m.example/")
         self.assertEqual(links, ["https://m.example/about.html"])

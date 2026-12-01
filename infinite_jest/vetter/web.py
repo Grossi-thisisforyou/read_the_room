@@ -75,8 +75,9 @@ def same_site_links(markup, base):
     host, out = urllib.parse.urlsplit(base).netloc, []
     for h in p.hrefs:
         u = urllib.parse.urljoin(base, h).split("#")[0]
-        if u.lower().endswith(NOT_PAGES):
-            continue
+        if u.lower().endswith(NOT_PAGES) or re.search(
+                r"(terms|privacy|datenschutz|impressum|imprint|legal|visit|booking|contact|kontakt|agb|cookie)", u.lower()):
+            continue            # legal and booking pages say nothing about the person
         if urllib.parse.urlsplit(u).netloc == host and u.rstrip("/") != base.rstrip("/") and u not in out:
             out.append(u)
     return out

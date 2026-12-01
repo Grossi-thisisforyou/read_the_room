@@ -68,7 +68,7 @@ ROLE = re.compile(r"\b(plays?|played|as the|in the role|role of|character|stars?
 
 
 def speaker(sentence, is_title=False, own_site=False):
-    """'self' 1.0, 'published' 0.8, 'observer' 0.6, 'role' 0, 'framing' 0."""
+    """'self' 1.0, 'published' 0 (own CV and bio), 'observer' 0.6, 'role' 0, 'framing' 0."""
     if is_title:
         return "framing", 0.0
     if ROLE.search(sentence):
@@ -76,9 +76,10 @@ def speaker(sentence, is_title=False, own_site=False):
     if FIRST_PERSON.search(sentence) and (QUOTE.search(sentence) or own_site or SAID.search(sentence)):
         return "self", 1.0
     if own_site:
-        # What the person chose to publish about their own work is a documented choice.
-        # Its tone (third person, sparse, formal) is house style and is never scored.
-        return "published", 0.8
+        # A CV, credit list or bio the person (or their team) published is house style: it feeds the
+        # choice of room and the facts, but it never votes on a trait. Found on the first live runs,
+        # where credit lines moved three traits.
+        return "published", 0.0
     return "observer", 0.6
 
 
