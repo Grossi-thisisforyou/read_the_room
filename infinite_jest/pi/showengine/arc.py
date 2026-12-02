@@ -109,6 +109,13 @@ class Arc:
         # take its time: the poem for the visitor, the goodbye, gathering, silent thinking.
         # [duet] big_in_talk = true lets the larger voice into the talk again (dial "larger model joins").
         self.big_in_talk = bool(d.get("big_in_talk", False))
+        # ... and beside the talk the larger one thinks along and whispers to the small one (see
+        # LiveWords.UNDER). [duet] big_whispers = false turns that off.
+        self.big_whispers = bool(d.get("big_whispers", True))
+        self._under_hist: list = []                # the larger mind's own short talk (RAM, this visit)
+        self._under_n, self._under_t = 0, -1e9
+        self._under_know, self._under_q = "", ""
+        self.whispers = 0
         self._deep_job: dict | None = None
         self._gathered: list = []                  # image phrases made from the talk (RAM, this visit)
         self._stage_body, self._stage_dip = {}, 0.0
@@ -345,6 +352,10 @@ class Arc:
         for w in (self.deep, self.gatherer):
             w.cancel()
             w.said_back = w.said_first = w.images = w.poem = None
+        self.deep.raw = None
+        self.words.hint = ""
+        self._under_hist, self._under_n, self._under_t = [], 0, -1e9
+        self._under_know, self._under_q = "", ""
 
     # ------------------------------------------------------------------ every tick
     # -- the three stages, clearly (Baby, 2026-12-01: "clearly have the 3 stages") ------------
@@ -405,6 +416,7 @@ class Arc:
         if self._talk_t0 is None:
             self._talk_t0 = now
         self._pace_levels(now)
+        self._whisper_tick(now)
         self._gather_tick(now)
         self._cook_tick(now)
 
@@ -467,6 +479,59 @@ class Arc:
     def _compliment_now(self, n: int) -> bool:
         every = COMPLIMENT_EVERY.get(int(self.dials["compliments"]), 5)
         return bool(every) and (n % every == 1 or every == 1)
+
+    # -- both models together: the larger one thinks along -----------------------
+    def _whisper_tick(self, now: float) -> None:
+        w = self.deep
+        raw = getattr(w, "raw", None)
+        if raw is not None and not w.busy:                  # its line is there: kept exactly as written (stays read)
+            w.raw = None
+            self._under_hist.append({"role": "assistant", "content": raw})
+            one = " ".join(str(raw).split()).strip().strip('"').lower()
+            know, _, q = one.partition("|")
+            know, q = know.strip(" .-"), q.strip(" -")
+            if know and len(know.split()) <= 20 and not talk.technical(know):
+                self._under_know = know
+            if q and 3 <= len(q.split()) <= 16 and not talk.technical(q) and talk.norm(q) not in self.used:
+                self._under_q = q if q[-1] in "?.!" else q + "?"
+            self.whispers += 1
+        if not self.big_whispers or self.big_in_talk or w.busy:
+            return
+        url = self._url("big", "mind")
+        if url == self.words.url:                           # no larger model there
+            return
+        st = (self._arc or {}).get("stage")
+        if st in ("storm", "melancholy", "poem", "bye", "done") or self.words.closed:
+            return
+        told = self._told()
+        if len(told) <= self._under_n or now - self._under_t < 4.0:
+            return
+        if self.words.busy or self._think is not None:      # the answer first: it starts when the small one is done
+            return
+        if any(x.busy and x.url == url for x in (self.fare, self.bard)):
+            return
+        new = [" ".join(str(t).split()[:40]) for t in told[self._under_n:] if t]
+        if not self._under_hist or len(self._under_hist) > 48:   # (a very long talk: it begins again, lighter)
+            self._under_hist = [{"role": "system", "content": w.UNDER}]
+        if self._under_hist[-1]["role"] == "user":          # the line before came to nothing: said again with the new
+            new = [self._under_hist.pop()["content"][len("they said: "):]] + new
+        self._under_hist.append({"role": "user", "content": "they said: " + " / ".join(new)})
+        w.url = url
+        if w.underneath(self._under_hist):
+            self._under_n, self._under_t = len(told), now
+
+    def _whisper_hint(self, learn) -> str:
+        """What the small voice is told for this answer: what the larger mind understood, and, where
+        it is free to ask what it likes, the question the larger mind would ask (used once)."""
+        out = ""
+        if self._under_know:
+            out = "What you have understood about them: " + self._under_know + "."
+        kind = (learn or {}).get("kind")
+        if self._under_q and kind != "chat" and int(getattr(self.personal, "depth", 0) or 0) >= 2:
+            out += (" " if out else "") + ("A question you have been wanting to ask, if it still fits, in your own "
+                                           "words: " + self._under_q)
+            self._under_q = ""
+        return out
 
     # -- which model answers --------------------------------------------------
     def _route(self, said: str, asked: bool) -> str:
@@ -836,5 +901,5 @@ class Arc:
                 "music": self.choices["music"] or "", "musics": self.musics(), "page": self.choices["page"],
                 "under": {k: round(v, 2) for k, v in self.under.items()}, "under_top": self.under_top,
                 "mood_jumps": self.mood_jumps, "mood_body": {k: round(self._body(k), 2) for k in self._wob},
-                "gathered": len(self._gathered), "storm_pictures": len(self._cellar),
+                "whispers": self.whispers, "gathered": len(self._gathered), "storm_pictures": len(self._cellar),
                 "dials": [x for x in self.dials.listing() if self.big_in_talk or x["key"] != "deep_from"]}

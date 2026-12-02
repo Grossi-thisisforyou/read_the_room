@@ -70,7 +70,8 @@ answers() {         # does the model on this port load and give a real answer? (
   return 1
 }
 start_big() {
-  unit ij-words-big "the larger voice ($(basename "$1"))" "$1" 8083 3 0 250 4096
+  # (it works beside the talk now: the quick voice on 8080 keeps the processor when both want it)
+  unit ij-words-big "the larger voice ($(basename "$1"))" "$1" 8083 3 5 100 4096
   systemctl daemon-reload; systemctl enable ij-words-big.service >/dev/null 2>&1; systemctl restart ij-words-big.service
 }
 if [[ -n $BIG ]]; then

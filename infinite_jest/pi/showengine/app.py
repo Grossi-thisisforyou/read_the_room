@@ -83,6 +83,7 @@ class Runner:
         self.font = None
         self.engine: Engine | None = None
         self.display_retry = float(cfg["display"].get("retry_s", 5.0))
+        self._s2_next, self._s2_detect, self._s2_reopen, self._s2_tries = 0.0, -1e9, -1e9, 0
         self._next_display_try = 0.0
         self._hdmi_was: bool | None = None
         self.screen2 = None
@@ -154,6 +155,49 @@ class Runner:
         status = hdmi_status()
         was, self._hdmi_was = self._hdmi_was, status
         return was is False and status is True
+
+    def _second_screen_back(self, now: float) -> bool:
+        """The projector on the second port (Pecan, on the Pi, 2026-12-01): after a replug the kernel
+        shows it "connected" with no picture modes, and the show, started with one screen, never
+        looked again. Every few seconds while the second screen is missing: if the port is connected
+        without modes, the kernel is asked to look again ("detect", needs sudo, at most twice a
+        minute); once it has modes, and nobody is in the room, the display is opened anew (a blink on
+        the TV) so that the second screen comes back without a restart of the show."""
+        s2 = self.screen2
+        if s2 is None or not getattr(s2, "failed", False) or now < self._s2_next:
+            return False
+        self._s2_next = now + 5.0
+        d = self.cfg["display"]
+        if not d.get("second_screen_retry", True):
+            return False
+        import glob
+        base = str(d.get("second_connector", "/sys/class/drm/card*-HDMI-A-2"))
+        for path in glob.glob(base):
+            try:
+                status = open(os.path.join(path, "status")).read().strip()
+                modes = open(os.path.join(path, "modes")).read().strip()
+            except OSError:
+                continue
+            if status != "connected":
+                continue
+            if not modes:
+                if d.get("second_screen_detect", True) and now - self._s2_detect > 30.0:
+                    self._s2_detect = now
+                    try:
+                        import subprocess
+                        p = subprocess.Popen(["sudo", "-n", "tee", os.path.join(path, "status")], stdin=subprocess.PIPE,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        p.stdin.write(b"detect")
+                        p.stdin.close()
+                        log.info("second screen: connected without picture modes; asked the kernel to look again")
+                    except Exception:
+                        pass
+                continue
+            busy = bool(getattr(self.duet, "_was_in", False)) if self.duet is not None else False
+            if not busy and now - self._s2_reopen > 60.0 and self._s2_tries < 6:
+                self._s2_reopen, self._s2_tries = now, self._s2_tries + 1
+                return True
+        return False
 
     def _events(self, engine: Engine) -> None:
         import pygame
@@ -242,6 +286,9 @@ class Runner:
                     self._retry_display(engine, now)
                 elif now - dog_t >= 2.0 and self._hdmi_reconnected(now):
                     self._lost_display("HDMI unplugged and plugged back in")
+                    self._next_display_try = now
+                elif self._second_screen_back(now):
+                    self._lost_display("the second screen is there again")
                     self._next_display_try = now
                 if self.screen is not None:
                     try:

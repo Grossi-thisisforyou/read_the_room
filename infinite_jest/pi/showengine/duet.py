@@ -2121,6 +2121,11 @@ class Duet(Arc):
             elif kind == "ask_fresh":
                 if (not self.words.busy and self._pending is None and self._think is None and self._deep_job is None
                         and (self._arc or {}).get("stage") not in ("storm", "melancholy", "poem", "bye")):
+                    q, self._under_q = self._under_q, ""
+                    if q and talk.norm(q) not in self.used and not talk.technical(q):
+                        self._say(q, now)                   # the larger mind had a question ready: no wait at all
+                        self._visit_words.add(talk.norm(q))
+                        continue
                     nxt = None
                     try:
                         nxt = self.personal.next() if self.personal is not None else None
@@ -2211,6 +2216,7 @@ class Duet(Arc):
                                  self._appearance()) if x]
             self.words.mind = "; ".join(x for x in (str(self.mood.get("mind") or ""), self._feeling()) if x)
             lim = int(max(6, min(k["max"], self.dials["answer_words"]) * self._stage_words()))
+            self.words.hint = self._whisper_hint(learn)
             self.words.stage = self.deep.stage = self._stage_voice()
             if self._route(said, LiveWords.is_question(said)) == "big":
                 # the small model says its first few words at once; the larger one makes what follows.
@@ -3132,6 +3138,26 @@ class LiveWords:
               "phrases of two to five lowercase words each, one per line, nothing else. Stay close to what "
               "they said, but make it stranger, like a dream of it.")
 
+    # Both models together (Baby, 2026-12-01: "let's try both working together to make it smoother and
+    # more intelligent"). The small one keeps the rhythm and answers at once. The larger one never makes
+    # anyone wait: beside the talk, with this short text and only the person's own lines (each read
+    # once, the earlier ones stay read), it writes what it understood and a question that goes further;
+    # the small one gets both as a note for its next answer.
+    UNDER = ("You are the deeper mind of a dark room that is getting to know one person. After each thing "
+             "they say, write one line in plain lowercase: first, in at most twelve words, what seems to lie "
+             "underneath what they said; then a bar |; then one short warm question of at most twelve words "
+             "that would take the talk one step further in. Never mention how you work. Nothing else.")
+
+    def underneath(self, history: list) -> bool:
+        """history: the messages so far (system text first, then their lines and its own earlier
+        lines exactly as it wrote them). The new line is in self.raw."""
+        if self.busy or not history:
+            return False
+        self.busy = True
+        self.raw = None
+        threading.Thread(target=self._run, args=(list(history), "under", 48), name="ij-words", daemon=True).start()
+        return True
+
     @staticmethod
     def _window(dialogue: list) -> list:
         """The part of the conversation the model is given. Its start only moves every third
@@ -3261,6 +3287,7 @@ class LiveWords:
                 + ((" On your mind today, which may colour how you speak: " + " ".join(mind.split()[:16]))
                    if mind else "") + self._avoid(avoid)
                 + ((" " + self.stage) if getattr(self, "stage", "") else "")
+                + ((" " + self.hint) if getattr(self, "hint", "") and not asked else "")
                 + (f" This time use at most {int(limit)} words." if limit else "")).strip()
         # ONE fixed text per model, always the same, so the model never reads it or the conversation a
         # second time (first rehearsal, 2026-12-01: answers far too slow). A question changes only the
@@ -3514,7 +3541,7 @@ class LiveWords:
             finally:
                 self.busy = False
             return
-        if self.before is not None:
+        if self.before is not None and front != "under":
             try:
                 self.before()
             except Exception:
@@ -3557,6 +3584,10 @@ class LiveWords:
                         out.append(x)
                 top = int(getattr(self, "_poem_max", 5))
                 self.poem = out[:top] if 1 <= len(out) <= top + 2 else None
+                self.got += 1
+                return
+            if front == "under":
+                self.raw = str(text)
                 self.got += 1
                 return
             if front == "gather":

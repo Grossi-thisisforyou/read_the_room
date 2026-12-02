@@ -3,6 +3,7 @@
     python3 -m showengine.ask "who are you?" "what is this?" "what do you see?"
     python3 -m showengine.ask --style=user          (the note of each turn inside their line, to compare)
     python3 -m showengine.ask --url=http://127.0.0.1:8083/v1/chat/completions
+    python3 -m showengine.ask --under               (the larger model thinking along, on port 8083: its lines and times)
 
 For rehearsal and for checking, on the Pi, how well the local model answers questions (run it
 while nobody is in the room: each line costs the model a few seconds). Nothing is kept."""
@@ -24,6 +25,8 @@ def main(argv: list[str]) -> int:
     for a in argv:
         if a.startswith("--url="):
             url = a[6:]
+    if "--under" in argv:
+        return under(url if any(a.startswith("--url=") for a in argv) else "http://127.0.0.1:8083/v1/chat/completions")
     w = LiveWords(url)
     for a in argv:
         if a.startswith("--style="):
@@ -43,6 +46,27 @@ def main(argv: list[str]) -> int:
         print("%-34s %s  ->  %s   [first words %.1f s, all %.1f s]" % (
             q, "(answer)" if w.answering else "(talk)  ", w.said_back or "(nothing usable)",
             first if first is not None else -1.0, time.time() - t0))
+    return 0
+
+
+def under(url: str) -> int:
+    """The larger model beside the talk: a visitor's lines one after the other, as in a visit."""
+    w = LiveWords(url, timeout=120.0)
+    hist = [{"role": "system", "content": w.UNDER}]
+    for said in ["i am anna. i came by train from hamburg this morning", "i work as a nurse on a children's ward",
+                 "i love it, but some nights i cannot sleep", "my mother's kitchen in bergen. the smell of cardamom",
+                 "i miss her. she died in march", "i am afraid that i will forget her voice"]:
+        hist.append({"role": "user", "content": "they said: " + said})
+        t0 = time.time()
+        if not w.underneath(hist):
+            print("busy"); return 1
+        while w.busy and time.time() - t0 < 120:
+            time.sleep(0.02)
+        print("%-52s -> %s   [%.1f s]" % (said, " ".join(str(w.raw or "(nothing)").split()), time.time() - t0))
+        if w.raw:
+            hist.append({"role": "assistant", "content": w.raw})
+        else:
+            hist.pop()
     return 0
 
 

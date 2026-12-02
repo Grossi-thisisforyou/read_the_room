@@ -98,9 +98,18 @@ def visit(lines, big=True, mind=True, minutes=13.0, seed=1, gap=(9.0, 16.0), lea
         theirs = dialogue[-1][1] if dialogue else ""
         q = LiveWords.is_question(theirs)
         log.append((at(), "small answers" + (" a question" if q else ""), (learn or {}).get("id", "")))
+        if getattr(duet.words, "hint", ""):
+            log.append((at(), "small was told", duet.words.hint))
         later(small_s, duet.words, said_back=fresh("an answer." if q else "small"))
         return True
     duet.words.reply = reply
+
+    def underneath(history):
+        assert history[0]["content"] == LiveWords.UNDER and history[-1]["role"] == "user"
+        log.append((at(), "larger mind thinks along", "%d lines, on %s" % (len(history), duet.deep.url.rsplit("/", 1)[-1])))
+        later(large_s + 4.0, duet.deep, raw="she still carries her mother's kitchen | what did the kitchen sound like in the morning?")
+        return True
+    duet.deep.underneath = underneath
 
     def react(dialogue):
         later(0.8, duet.words, said_back=fresh("oh"))
@@ -224,6 +233,16 @@ def test_an_open_person_gets_the_whole_arc_in_about_ten_minutes():
     assert any(d == "on big" for t, w, d in log if w == "goodbye being written")
     assert not when(log, "LARGE answers") and not when(log, "LARGE answers a question")
     assert when(log, "small answers") and when(log, "small answers a question")
+    # both together (Baby: "both working together to make it smoother and more intelligent"): the larger
+    # one thinks along beside the talk, never while the small one is answering, and the small one is told
+    think = when(log, "larger mind thinks along")
+    assert len(think) >= 5 and all(d.endswith("on big") for t, w, d in log if w == "larger mind thinks along")
+    answers = when(log, "small answers") + when(log, "small answers a question")
+    assert not [t for t in think if any(0 <= t - a < 1.9 for a in answers)]
+    told_ = [d for t, w, d in log if w == "small was told"]
+    assert any("understood about them: she still carries" in d for d in told_)
+    assert sum("been wanting to ask" in d for d in told_) >= 1
+    assert duet._under_hist[0]["content"] == LiveWords.UNDER or duet._under_hist == []
     duet2, log2 = visit(OPEN, in_talk=True)                          # [duet] big_in_talk = true: as before
     assert when(log2, "LARGE answers a question") and when(log2, "small answers")
     assert any(d.startswith("on mind") for t, w, d in log2 if w in ("poem being written",))
@@ -454,3 +473,27 @@ def test_the_small_voice_is_the_room_and_never_an_assistant():
             break
         time.sleep(0.01)
     assert got[0][-1]["role"] == "user" and "who are you?" in got[0][-1]["content"] and "still the room" in got[0][-1]["content"]
+
+
+def test_a_projector_that_comes_back_is_opened_again_without_a_restart(tmp_path):
+    """Pecan, on the Pi, 2026-12-01: after a replug the second port was "connected" with no modes and
+    the show, started with one screen, never looked again."""
+    from showengine.app import Runner as App
+    con = tmp_path / "card1-HDMI-A-2"
+    con.mkdir()
+    (con / "status").write_text("connected\n")
+    (con / "modes").write_text("")
+    app = App.__new__(App)
+    app.cfg = {"display": {"second_connector": str(tmp_path / "card*-HDMI-A-2"), "second_screen_detect": False}}
+    app._s2_next, app._s2_detect, app._s2_reopen, app._s2_tries = 0.0, -1e9, -1e9, 0
+
+    class S2:
+        failed = True
+    app.screen2, app.duet = S2(), None
+    assert not app._second_screen_back(100.0)                  # connected, but no picture modes yet
+    (con / "modes").write_text("1920x1080\n")
+    assert not app._second_screen_back(101.0)                  # (it looks every five seconds)
+    assert app._second_screen_back(106.0)                      # modes are there: the display is opened anew
+    assert not app._second_screen_back(120.0)                  # not again within a minute
+    app.screen2.failed = False
+    assert not app._second_screen_back(400.0)                  # it is open: nothing to do
