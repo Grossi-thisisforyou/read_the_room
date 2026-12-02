@@ -112,6 +112,11 @@ class Arc:
         # ... and beside the talk the larger one thinks along and whispers to the small one (see
         # LiveWords.UNDER). [duet] big_whispers = false turns that off.
         self.big_whispers = bool(d.get("big_whispers", True))
+        # Measured in a rehearsal on the Pi (2026-12-01): the 7B working non-stop beside the talk (64% of
+        # a core, 5 GB) is what made everything slow. During a visit the background mind now rests; the
+        # larger voice does the little gathering when it has nothing else to do. The 7B is not needed.
+        # [duet] mind_in_visit = true lets it work during a visit again.
+        self.mind_in_visit = bool(d.get("mind_in_visit", False))
         self._under_hist: list = []                # the larger mind's own short talk (RAM, this visit)
         self._under_n, self._under_t = 0, -1e9
         self._under_know, self._under_q = "", ""
@@ -510,6 +515,8 @@ class Arc:
             return
         if any(x.busy and x.url == url for x in (self.fare, self.bard)):
             return
+        if self.gatherer.busy and self.gatherer.url == url:
+            self.gatherer.cancel()                          # thinking along comes before gathering
         new = [" ".join(str(t).split()[:40]) for t in told[self._under_n:] if t]
         if not self._under_hist or len(self._under_hist) > 48:   # (a very long talk: it begins again, lighter)
             self._under_hist = [{"role": "system", "content": w.UNDER}]
@@ -621,7 +628,7 @@ class Arc:
             return
         if not (fresh >= 2 or (fresh >= 1 and now - self._gather_t > 70.0)):
             return
-        url = self._url("mind", "big")
+        url = self._url("mind", "big") if self.mind_in_visit else self._url("big")
         if url == self.words.url and not self.share_small:
             # only the small model is there, and while someone is there it belongs to the conversation
             # alone (the models take turns): what they said already chooses the rooms without a model
@@ -632,6 +639,9 @@ class Arc:
                 return
         elif now - self._gather_t < 45.0 or (url == self.big_url and (self.deep.busy or self.fare.busy)):
             return
+        elif url == self.big_url and (now - self._gather_t < 100.0 or self.words.busy or self._think is not None
+                                      or len(told) > self._under_n or now - self._under_t < 6.0):
+            return                                          # the larger voice: rarely, and thinking along comes first
         g.url = url
         if g.gather(told, self.mood):
             self._gather_t, self._gather_n = now, len(told)

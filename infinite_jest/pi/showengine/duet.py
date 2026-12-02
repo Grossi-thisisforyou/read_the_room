@@ -1214,7 +1214,7 @@ class Duet(Arc):
         # The models take turns (Baby, 2026-12-01, first rehearsal): while someone is there the small
         # model belongs to the conversation alone, so it never has to read the talk a second time. The
         # silent thinking and poems go on only where a background model has its own program.
-        mind = self._url("mind")
+        mind = self._url("mind") if self.mind_in_visit else self.words.url
         if mind == self.words.url and not self.share_small:
             if self.back.busy:
                 self.back.cancel()

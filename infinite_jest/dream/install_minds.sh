@@ -9,9 +9,9 @@
 #   (8081 is the eyes' model and is left alone.)
 #
 # Put the .gguf files into ~/models first, then:   sudo bash install_minds.sh
-# The show finds each one by itself within 15 s and works with none, one or both. The 7B is only
-# switched on when enough memory is free; say  sudo bash install_minds.sh --no-mind  to leave it off,
-# or  --mind  to switch it on whatever the memory check says.  --off removes both again.
+# The show finds each one by itself within 15 s and works with none, one or both. The 7B is left
+# off (2026-12-01: with it the Pi ran out of memory and got slow; the show does not need it); say
+# sudo bash install_minds.sh --mind  to switch it on anyway.  --off removes both again.
 set -u
 WHO="${SUDO_USER:-pi}"
 H=$(eval echo "~$WHO")
@@ -96,7 +96,12 @@ else
   say "larger voice: no model file in ~/models yet (looked for qwen3-4b and qwen2.5-3b); the small one answers everything"
 fi
 
-if [[ -n $MIND && $MODE != --no-mind ]]; then
+# Measured in a rehearsal (2026-12-01): with the 7B on, memory was at its limit (1.9 GB left, swap in
+# use) and everything got slow. It is left off unless asked for with --mind; the show does not need it.
+if [[ -n $MIND && $MODE != --mind ]]; then
+  systemctl disable --now ij-mind.service >/dev/null 2>&1
+  say "background mind (7B): left off. The larger voice does its work. To switch it on anyway: sudo bash install_minds.sh --mind"
+elif [[ -n $MIND && $MODE != --no-mind ]]; then
   sleep 8                                               # let the larger voice take its memory first
   need=$(( $(stat -c %s "$MIND") / 1048576 + 1800 ))    # the file plus room to work and for the painter
   free=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
