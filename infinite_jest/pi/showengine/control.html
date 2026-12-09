@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Infinite Jest engine</title>
+<!-- ij-extras -->
+<style>
+:root{--bg:#0a0a0a;--card:#121212;--line:#262626;--fg:#e6e6e6;--dim:#8a8a8a;--faint:#4a4a4a;--red:#c0392b;--gold:#e8c547;--ok:#0aac23;
+--a-dream:#338ced;--a-ears:#e76624;--a-eyes:#00a888;--a-mouth:#d28e05;--a-subconscious:#e24d8b;--a-personal:#0aac23;--a-interaction:#9887ef;--a-system:#6b6b6b}
+*{box-sizing:border-box}
+html,body{background:var(--bg)}
+body{color:var(--fg);font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;margin:0;padding:16px;max-width:980px;margin-inline:auto}
+h1{font-size:15px;letter-spacing:.22em;margin:0;color:var(--red);font-weight:700}
+h2{font-size:11px;letter-spacing:.18em;color:var(--dim);font-weight:400;margin:22px 0 8px;text-transform:uppercase}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.sub{color:var(--dim);font-size:12px;margin-top:4px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint);margin-right:6px;vertical-align:1px}
+.live .dot{background:var(--ok)}
+.vol.top{display:inline-flex;background:none;border:0;padding:0;gap:6px;margin-right:12px;vertical-align:middle;font-size:12px}
+.vols{display:flex;gap:14px;margin:0 auto;align-items:flex-end}
+.vols .vol.top{display:flex;flex-direction:column;align-items:center;gap:3px;margin:0;font-size:10px}
+.vols .vol.top label{order:3;color:var(--dim);letter-spacing:.1em}
+.vols .vol.top b{order:2;min-width:0;font-size:11px;text-align:center}
+.vols .vol.top input{order:1;writing-mode:vertical-lr;direction:rtl;width:18px;height:80px;flex:none;margin:0;padding:0}
+.vol.top input:disabled{opacity:.3}
+#spkBox.off label,#spkBox.off b{color:var(--faint)}
+.vol.top b{min-width:2.4em;font-size:12px}
+@media(max-width:480px){.vol.top{margin-right:8px;gap:4px}.fps{margin-right:6px}.scrn{margin-right:4px}#bt{margin-right:8px}}
+.fps{font-size:12px;color:var(--fg);margin-right:10px}.fps small{color:var(--dim)}
+.scrn{display:inline-block;min-width:22px;height:16px;line-height:14px;text-align:center;font-size:10px;border:1.5px solid var(--faint);border-radius:2px;color:var(--faint);margin-right:6px;vertical-align:-2px;opacity:.6}
+.scrn.on{border-color:var(--ok);color:#fff;background:var(--ok);opacity:1}
+.tf{font-size:12px;color:var(--gold);margin-right:12px;letter-spacing:.06em;text-transform:lowercase;padding:4px 9px;border:1px solid var(--gold);background:transparent;border-radius:12px;vertical-align:middle}
+.tf::before{content:"mood ";color:var(--dim)}
+button.state.on{border-color:var(--gold);color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+button.state.auto::after{content:" · on its own";color:var(--dim);font-size:11px}
+button.arm{border-color:var(--red);color:var(--red)}
+.scol{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;margin-right:6px}.scol small{font-size:9px;color:var(--dim);margin-top:2px}.scol .scrn{margin-right:0}
+#bt{display:inline-block;margin-right:12px;color:var(--faint);opacity:.45;vertical-align:-3px}
+#bt svg{width:16px;height:16px;display:block}
+#bt.on{color:#338ced;opacity:1}#bt.idle{color:#338ced;opacity:.7}
+#state{font-size:24px;letter-spacing:.06em;margin:14px 0 2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(min-width:720px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
+.tile{background:var(--card);border:1px solid var(--line);padding:10px 10px 9px;min-width:0}
+.tile .k{font-size:10px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+.tile .v{font-size:24px;margin:2px 0 6px;white-space:nowrap}
+.tile .v small{font-size:12px;color:var(--dim)}
+.tile .n{font-size:11px;color:var(--dim);min-height:2.8em}
+.meter{height:6px;background:#1e1e1e;border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--fg);border-radius:3px;width:0;transition:width .4s}
+.warn{color:var(--gold)!important}.hot{color:var(--red)!important}
+.stack{display:flex;height:22px;gap:2px;background:#1a1a1a;border-radius:4px;overflow:hidden}
+.stack i{display:block;height:100%;min-width:0;transition:flex-basis .4s}
+.legend{font-size:11px;color:var(--dim);margin:6px 0 2px}
+.asp{display:grid;grid-template-columns:12px minmax(0,1fr) 54px 64px;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.asp .sw{width:10px;height:10px;border-radius:2px}
+.asp .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asp .pc{text-align:right;font-size:15px}
+.asp .mm{text-align:right;color:var(--dim);font-size:12px}
+.asp .bar{grid-column:2/5;height:4px;background:#1a1a1a;border-radius:2px;overflow:hidden}
+.asp .bar i{display:block;height:100%;border-radius:2px}
+.asp .pt{grid-column:2/5;font-size:11px;color:var(--dim)}
+.bud{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:4px 8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.bud .u{text-align:right;font-size:13px}
+.bud .t{grid-column:1/3;height:8px;background:#1a1a1a;border-radius:4px;position:relative}
+.bud .t i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--fg)}
+.bud .t b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--gold)}
+.bud .d{grid-column:1/3;font-size:11px;color:var(--dim)}
+.cores{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.core{background:var(--card);border:1px solid var(--line);padding:8px}
+.core .col{height:40px;background:#1a1a1a;border-radius:3px;position:relative;overflow:hidden;margin:6px 0}
+.core .col i{position:absolute;left:0;right:0;bottom:0;background:var(--fg);border-radius:3px;height:0;transition:height .4s}
+.core .k{font-size:10px;color:var(--dim)}.core .v{font-size:15px}
+.spark{background:var(--card);border:1px solid var(--line);padding:8px 10px}
+.spark svg{color:var(--fg);display:block;width:100%;height:64px}
+.spark .k{display:flex;justify-content:space-between;font-size:11px;color:var(--dim)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
+th{color:var(--dim);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
+td.r,th.r{text-align:right}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+button,input{background:#1a1a1a;color:var(--fg);border:1px solid #333;padding:10px 12px;font:inherit;border-radius:3px}
+button{cursor:pointer}button:hover,button:focus-visible{border-color:var(--gold);outline:none}
+.vol{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);padding:10px}
+.vol input{flex:1;padding:0;accent-color:var(--gold);min-width:0}
+.vol b{min-width:3.5em;text-align:right}
+.proc{display:flex;align-items:center;gap:14px}.proc .v{margin:0;font-size:30px}
+.c4{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px}
+.c4 .tile{padding:8px 8px 7px}.c4 .v{font-size:19px;margin:2px 0 5px}.c4 .k{font-size:9px;letter-spacing:.1em}
+.bud .d{display:none}.bud .d.sp{display:block}.bud .sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+.bud .t{overflow:hidden}
+details{margin-top:22px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;color:var(--dim);font-size:11px;letter-spacing:.18em;text-transform:uppercase;padding:6px 0}
+.foot{color:var(--faint);font-size:11px;margin:24px 0 8px}
+
+/* CRT theme (Baby, 2026-12-01: "matrix style old PC Röhre, all green, and red"). Tap the title to switch. */
+html.crt{--bg:#010801;--card:#021003;--line:#0b3a14;--fg:#39ff6a;--dim:#1fae45;--faint:#0f5a22;--red:#ff2a2a;--gold:#ff2a2a;--ok:#39ff6a;
+--a-dream:#39ff6a;--a-ears:#ff2a2a;--a-eyes:#1fd65a;--a-mouth:#b0ffc4;--a-subconscious:#ff6b6b;--a-personal:#16a043;--a-interaction:#7dff9c;--a-system:#0f6a2a}
+html.crt body{font-family:"VT323","Courier New",ui-monospace,monospace;text-shadow:0 0 4px rgba(57,255,106,.55);letter-spacing:.02em}
+html.crt h1{color:var(--red);text-shadow:0 0 6px rgba(255,42,42,.7)}
+html.crt .hot,html.crt .warn{text-shadow:0 0 5px rgba(255,42,42,.7)}
+html.crt body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;
+ background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0,rgba(0,0,0,0) 2px,rgba(0,0,0,.28) 3px);mix-blend-mode:multiply}
+html.crt body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:10;
+ background:radial-gradient(ellipse at center,rgba(57,255,106,.06) 0%,rgba(0,0,0,0) 55%,rgba(0,0,0,.65) 100%);border-radius:18px;box-shadow:inset 0 0 60px rgba(0,0,0,.9)}
+html.crt .tile,html.crt .core,html.crt .spark,html.crt .vol:not(.top){box-shadow:0 0 8px rgba(57,255,106,.12) inset}
+html.crt .meter i,html.crt .core .col i{box-shadow:0 0 6px currentColor}
+html.crt button,html.crt input{background:#021003;border-color:#0f5a22;color:var(--fg)}
+html.crt .scrn.on{background:var(--ok);color:#010801;border-color:var(--ok);text-shadow:none}
+html.crt polyline{stroke:var(--fg)}
+html.crt #bt.on,html.crt #bt.idle{color:var(--fg)}
+h1{cursor:pointer}
+</style></head><body>
+
+<div class="top"><h1>INFINITE JEST · ENGINE</h1><div class="vols"><span class="vol top"><label for="vol">tv</label><input id="vol" type="range" min="0" max="100"><b id="volV">–</b></span><span class="vol top" id="spkBox" title="Bluetooth speaker: not connected"><label for="spk">spk</label><input id="spk" type="range" min="0" max="100" disabled><b id="spkV">–</b></span></div><span><span id="loop" class="fps" hidden>–</span><span class="scol"><span class="scrn" id="sc1" title="screen 1 (TV)">1</span><small id="sf1">–</small></span><span class="scol"><span class="scrn" id="sc2" title="screen 2 (projector)">2</span><small id="sf2">–</small></span><button id="tf" class="tf act" data-act="mood" title="mood of the day (Tagesform). Tap for a new one">–</button><span id="bt" title="Bluetooth speaker: not connected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="conn"><span class="dot"></span><span id="connt">connecting</span></span></span></div>
+<div class="sub" id="meta">–</div>
+<div id="state">–</div>
+<div class="sub" id="inner">&nbsp;</div>
+
+
+<h2>Processor</h2>
+<div class="tile proc"><div class="v" id="cpu">–</div><div style="flex:1;min-width:0"><div class="meter"><i id="cpuM"></i></div><div class="n" id="cpuS" style="min-height:0;margin-top:6px">&nbsp;</div></div></div>
+<div class="cores" id="cores" style="margin-top:8px"></div>
+<div class="sub" style="margin-top:8px">heat <span id="temp">–</span> · memory <span id="mem">–</span><span hidden><i id="tempM"></i><i id="memM"></i><i id="loopM"></i></span></div>
+
+<h2>Budget (cores)</h2>
+<div id="budget"></div>
+
+
+<h2>Where the load goes</h2>
+<div class="stack" id="stack" role="img" aria-label="share of the whole Pi per aspect"></div>
+<div id="aspects"></div>
+
+<h2>Last 10 minutes</h2>
+<div class="spark"><div class="k"><span>processor %</span><span id="sCpuV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sCpu"></svg></div>
+<div class="spark" style="margin-top:8px"><div class="k"><span>heat °C</span><span id="sTempV"></span></div><svg viewBox="0 0 200 64" preserveAspectRatio="none" id="sTemp"></svg></div>
+
+<div class="row" style="margin-top:14px">
+<button class="act" data-act="restart" id="bRestart">restart</button>
+<button class="act" data-act="poem">say a poem</button>
+<button class="act state" data-act="storm" id="bStorm">storm</button>
+<button class="act state" data-act="melancholy" id="bMel">melancholy</button>
+</div>
+
+<details id="more"><summary>details</summary>
+<div class="sub" id="mood">&nbsp;</div>
+<div class="legend">System and the rest: <span id="bsys">–</span>.</div>
+<div class="grid" style="margin-top:8px">
+ <div class="tile"><div class="k">Processor</div><div class="n" id="cpuN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Heat</div><div class="n" id="tempN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Memory</div><div class="n" id="memN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Picture loop</div><div class="n" id="loopN">&nbsp;</div></div>
+ <div class="tile"><div class="k">Flash card</div><div class="v" id="disk">–</div><div class="meter"><i id="diskM"></i></div><div class="n" id="diskN">&nbsp;</div></div>
+</div>
+
+<h2>Programs running</h2>
+<table><thead><tr><th>program</th><th>aspect</th><th class="r">cpu</th><th class="r">memory</th></tr></thead><tbody id="svc"></tbody></table>
+
+<h2>Visitors</h2>
+<div class="row">
+<button data-cmd="hello">someone said hi</button>
+<button data-cmd="guest" data-arg="001">next: vetted guest 001</button><button data-cmd="guest" data-arg="">next: unknown visitor</button>
+</div>
+<div class="row">
+<input id="gid" placeholder="guest folder name" size="16"><button id="gset">next: this guest</button><button id="ghere">this guest is here</button>
+</div>
+<div class="foot">100% = all four cores. The page asks the Pi every 3 s, only while open. Volume = TV master (music and voice), 50% at every power-on.</div>
+</details>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const ASP={dream:'Dream world',ears:'Ears',eyes:'Eyes',mouth:'Mouth',subconscious:'Subconscious',personal:'Personalization',interaction:'Interaction',system:'System'};
+const SVC_ASP={'infinite-jest':'several','ij-room':'eyes + ears','ij-words':'subconscious','llama-server':'subconscious','ij-paint':'dream world','ij-watchdog':'system','ij-extras':'system'};
+const H={cpu:[],temp:[]},HN=200;
+let lastOk=0;
+const pct=(v,d=0)=>v==null?'–':v.toFixed(d)+'%';
+const gb=mb=>(mb/1024).toFixed(1);
+const dur=s=>{if(s==null)return'–';const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+'d ':'')+h+'h '+m+'m'};
+const meter=(id,f,cls)=>{const e=$(id);e.style.width=Math.max(0,Math.min(100,f))+'%';e.style.background=cls==='hot'?'var(--red)':cls==='warn'?'var(--gold)':'var(--fg)'};
+const lvl=(v,w,h)=>v>=h?'hot':v>=w?'warn':'';
+function setCls(id,c){const e=$(id);e.classList.remove('warn','hot');if(c)e.classList.add(c)}
+
+function machine(m){
+  (m.screens||[]).forEach((x,i)=>{const e=$('sc'+(i+1));if(!e)return;e.className='scrn'+(x.connected?' on':'');const f=$('sf'+(i+1));if(f)f.textContent=x.fps==null?'–':x.fps.toFixed(0)+' fps';e.title=`screen ${i+1} (${x.name}, HDMI ${x.port}): ${x.connected==null?'unknown':x.connected?'connected':'nothing plugged in or switched off'}`});
+  const bt=m.bluetooth||{},be=$('bt');
+  be.className=bt.connected?(bt.music?'on':'idle'):'';
+  be.title=bt.connected?(bt.music?'Bluetooth speaker connected, music playing to it':'Bluetooth speaker connected, music not on it'):(bt.radio===false?'Bluetooth off':'Bluetooth speaker: not connected');
+  const c=m.cpu||{};
+  $('cpu').innerHTML=c.pct==null?'–':c.pct.toFixed(0)+'<small>%</small>';
+  meter('cpuM',c.pct||0,lvl(c.pct||0,75,90));setCls('cpu',lvl(c.pct||0,75,90));
+  const mhz=(c.mhz||[]).length?Math.round(c.mhz.reduce((a,b)=>a+b,0)/c.mhz.length):null;
+  $('cpuS').textContent=$('cpuN').textContent=`load ${(c.load||[]).map(x=>x.toFixed(1)).join(' ')||'–'} · ${m.cores_n} cores${mhz?' · '+mhz+(c.max_mhz?'/'+c.max_mhz:'')+' MHz':''}`;
+  const t=c.temp_c;
+  $('temp').innerHTML=t==null?'–':t.toFixed(1)+'<small>°C</small>';
+  meter('tempM',t==null?0:(t-30)/(85-30)*100,lvl(t||0,72,80));setCls('temp',lvl(t||0,72,80));
+  const th=c.throttle||'unknown';
+  $('tempN').innerHTML=`${c.fan_rpm!=null?'fan '+c.fan_rpm+' rpm · ':''}<span class="${th==='ok'?'':'warn'}">${th==='ok'?'full speed':th}</span>${c.throttled_since_boot?' · <span class="warn">slowed since boot</span>':''} · slows at 80°`;
+  const me=m.mem;
+  if(me){$('mem').innerHTML=gb(me.used_mb)+'<small> GB</small>';const f=me.used_mb/me.total_mb*100;meter('memM',f,lvl(f,80,92));
+    $('memN').textContent=`used ${gb(me.used_mb)} of ${gb(me.total_mb)} GB · free ${gb(me.avail_mb)} GB · cache ${gb(me.cache_mb)} GB${me.swap_total_mb?' · swap '+me.swap_used_mb+' MB':''}`}
+  const d=m.disk||{};
+  if(d.total_gb){$('disk').innerHTML=d.used_gb.toFixed(0)+'<small> / '+d.total_gb.toFixed(0)+' GB</small>';const f=d.used_gb/d.total_gb*100;meter('diskM',f,lvl(f,85,95));
+    $('diskN').textContent=d.read_kbs==null?'':`read ${d.read_kbs} kB/s · write ${d.write_kbs} kB/s`}
+  $('meta').textContent=`${m.version||''}${m.version?' · ':''}on for ${dur(m.uptime_s)}${m.net?' · wifi ↓'+m.net.rx_kbs+' ↑'+m.net.tx_kbs+' kB/s':''}`;
+
+  // where the load goes
+  const as=m.aspects||[];
+  $('stack').innerHTML=as.filter(a=>a.pct>0.05).map(a=>`<i title="${ASP[a.key]} ${a.pct.toFixed(1)}%" style="flex:0 0 ${a.pct}%;background:var(--a-${a.key})"></i>`).join('');
+  const max=Math.max(1,...as.map(a=>a.pct));
+  $('aspects').innerHTML=as.map(a=>`<div class="asp"><span class="sw" style="background:var(--a-${a.key})"></span><span class="nm">${ASP[a.key]||a.name}</span><span class="pc">${a.pct.toFixed(1)}%</span><span class="mm">${a.mem_mb>=1024?gb(a.mem_mb)+' GB':a.mem_mb+' MB'}</span>`+
+    `<span class="bar"><i style="width:${a.pct/max*100}%;background:var(--a-${a.key})"></i></span>`+
+    `<span class="pt">${a.parts.length?a.parts.filter(p=>p[1]>=0.1).map(p=>p[0]+' '+p[1].toFixed(1)).join(' · ')||'idle':'idle'}</span></div>`).join('');
+
+  // budget: Baby's split of the 4 cores (2026-12-01); bars run to 1.5 x budget
+  const A=k=>(as.find(a=>a.key===k)||{pct:0,parts:[]});
+  const part=(k,l)=>((A(k).parts.find(p=>p[0]===l)||[0,0])[1]);
+  const cores=p=>p/100*(m.cores_n||4);
+  const painter=part('dream','painter (SD-Turbo)'),osx=part('system','operating system + other');
+  const tot=as.reduce((s,a)=>s+a.pct,0);
+  const B=[
+    ['show engine','dream world (wall network, drawing, footage), mouth, personalization',1,cores(A('dream').pct-painter+A('mouth').pct+A('personal').pct)],
+    ['senses: listening + seeing','one core for ears and eyes',1,cores(A('ears').pct+A('eyes').pct),[['listening',cores(A('ears').pct),'ears'],['seeing',cores(A('eyes').pct),'eyes']]],
+    ['painter','new pictures (SD-Turbo)',1,cores(painter)],
+    ['interaction + mediation','audience interaction, the language model between dream world and content',1,cores(A('interaction').pct+A('subconscious').pct)]];
+  $('bsys').textContent=cores(A('system').pct).toFixed(2)+' cores now, '+(c.pct==null?'–':cores(100-c.pct).toFixed(2))+' idle';
+  $('budget').innerHTML=B.map(([n,d,b,u,sp])=>{const over=u!=null&&u>b*1.02,sc=1.5*b;
+    let fill=`<i style="width:${u==null?0:Math.min(100,u/sc*100)}%;background:${over?'var(--red)':'var(--fg)'}"></i>`;
+    if(sp){let x=0;fill=sp.map(([ln,v,k])=>{const w=Math.min(100-x,v/sc*100),seg=`<i title="${ln} ${v.toFixed(2)}" style="left:${x}%;width:${w}%;border-radius:0;background:var(--a-${k})"></i>`;x+=w;return seg}).join('')}
+    return `<div class="bud"><span>${n}</span><span class="u ${over?'hot':''}">${u==null?'–':u.toFixed(2)} / ${b}</span>`+
+    `<span class="t">${fill}<b style="left:${100/1.5}%"></b></span>${sp?`<span class="d sp">${sp.map(([ln,v,k])=>`<span class="sw" style="background:var(--a-${k})"></span>${ln} ${v.toFixed(2)}`).join(' · ')}</span>`:`<span class="d">${d}</span>`}</div>`}).join('');
+
+  // cores
+  $('cores').innerHTML=(c.cores||[]).map((v,i)=>`<div class="core"><div class="k">core ${i}</div><div class="col"><i style="height:${v}%;background:${v>=90?'var(--red)':v>=75?'var(--gold)':'var(--fg)'}"></i></div><div class="v">${v.toFixed(0)}%</div><div class="k">${(c.mhz||[])[i]||'–'} MHz</div></div>`).join('');
+
+  // history (kept in this page only)
+  if(c.pct!=null){H.cpu.push(c.pct);if(H.cpu.length>HN)H.cpu.shift()}
+  if(t!=null){H.temp.push(t);if(H.temp.length>HN)H.temp.shift()}
+  spark('sCpu',H.cpu,0,100,[75]);spark('sTemp',H.temp,40,85,[80]);
+  $('sCpuV').textContent=H.cpu.length?`now ${H.cpu.at(-1).toFixed(0)} · max ${Math.max(...H.cpu).toFixed(0)}`:'';
+  $('sTempV').textContent=H.temp.length?`now ${H.temp.at(-1).toFixed(1)} · max ${Math.max(...H.temp).toFixed(1)}`:'';
+
+  // services
+  $('svc').innerHTML=(m.services||[]).map(s=>`<tr><td><span class="dot" style="background:${s.running?'var(--ok)':'var(--red)'}"></span>${s.unit}<div style="color:var(--dim);font-size:11px;margin-left:14px">${s.label}</div></td><td>${SVC_ASP[s.unit]||''}</td><td class="r">${pct(s.pct,1)}</td><td class="r">${s.mem_mb>=1024?gb(s.mem_mb)+' GB':s.mem_mb+' MB'}</td></tr>`).join('');
+}
+
+function spark(id,a,lo,hi,marks){
+  const W=200,Hh=64,y=v=>Hh-2-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*(Hh-4);
+  let s=marks.map(v=>`<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#3a2a12" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="3 3"/>`).join('');
+  if(a.length>1){const dx=W/(HN-1),x0=W-(a.length-1)*dx;
+    s+=`<polyline fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${a.map((v,i)=>(x0+i*dx).toFixed(1)+','+y(v).toFixed(1)).join(' ')}"/>`}
+  $(id).innerHTML=s;
+}
+
+function status(s){
+  const d=s.duet||{};
+  const p=d.profile||'';
+  const m=p.match(/([\d.]+) loops\/s; per loop: logic (\d+) ms, tv (\d+) ms, wall (\d+) ms; ears busy (\d+)%, thinking (\d+)%; hello checks (\d+); wall net (\d+) ms/);
+  if(m){$('loop').innerHTML=(+m[1]).toFixed(1)+'<small> fps</small>';meter('loopM',+m[1]/30*100,+m[1]<8?'hot':+m[1]<14?'warn':'');
+    $('loopN').textContent=`logic ${m[2]} · tv ${m[3]} · wall ${m[4]} ms · ears ${m[5]}% · thinking ${m[6]}%`}
+  else{$('loop').innerHTML=s.fps!=null?s.fps.toFixed(1)+'<small> fps</small>':'–';$('loopN').textContent='per-loop split arrives once a minute'}
+  if(!d.tv)$('state').textContent=(s.phase||'–').toUpperCase();
+  const iv=d.inner||{};
+  $('inner').textContent=d.inner?['rooms','poems','paintings','thoughts','conversations','friends'].map(k=>`${k}: ${iv[k]??'–'}`).join(' · '):'\u00a0';
+  $('tf').textContent=d.tagesform||d.mood||'–';
+  for(const [id,k] of [['bStorm','storm'],['bMel','melancholy']]){const v=d[k];const on=v===true||(v&&typeof v==='object'?v.on:+v>0.05);
+    const b=$(id);b.classList.toggle('on',!!on);b.classList.toggle('auto',!!(on&&v&&typeof v==='object'&&v.by==='itself'));}
+  $('mood').textContent=d.mood?`${d.guest?'guest file':'unknown visitor'}${d.next_guest?' · next: '+d.next_guest:''} · said ${d.said??0} lines${d.restart?' · restart: '+d.restart:''}`:'\u00a0';
+}
+
+// live state + controls over the show's websocket (unchanged protocol)
+let ws;
+function connect(){
+  ws=new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen=()=>{ws.send(JSON.stringify({type:'hello',ts:Date.now()/1000,data:{role:'control',name:'control page'}}))};
+  ws.onclose=()=>setTimeout(connect,2000);
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type!=='state')return;const s=m.data,d=s.duet;
+    $('state').textContent=s.blackout?'BLACKOUT':d?(d.tv==='flow'?(d.attention>0.15?'DREAMING · SOMEONE IS NEAR':'DREAMING'):'DREAMING · IN CONVERSATION'):(s.phase||'').toUpperCase()};
+}
+const send=(cmd,arg)=>ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'control',ts:Date.now()/1000,data:{cmd,arg:arg??null}}));
+// the show's buttons. Command names in one place, so they can follow the engine's names.
+const ACT={restart:['restart',null],poem:['poem',null],storm:['storm','toggle'],melancholy:['melancholy','toggle'],mood:['mood','next']};
+document.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
+  const a=b.dataset.act;
+  if(a==='restart'){b.textContent='restarting…';setTimeout(()=>{b.textContent='restart'},8000)}   // one tap, at once (Baby: for tech and rehearsal)
+  const [cmd,arg]=ACT[a];send(cmd,arg);
+  if(b.classList.contains('state'))b.classList.toggle('on');
+  if(a==='mood')b.textContent='…';                                   // the new word arrives with the next status           // shown at once; the next status corrects it
+});
+document.querySelectorAll('button[data-cmd]').forEach(b=>b.onclick=()=>send(b.dataset.cmd,b.dataset.arg||null));
+$('ghere').onclick=()=>send('recognised',$('gid').value.trim()||null);
+$('gset').onclick=()=>send('guest',$('gid').value.trim()||null);
+
+// polling, only while the page is on screen
+const get=u=>fetch(u,{cache:'no-store'}).then(r=>{if(!r.ok)throw r;return r.json()});
+let n=0;
+function tick(){
+  if(document.hidden)return;
+  get('/machine').then(m=>{machine(m);lastOk=Date.now()}).catch(()=>{});
+  if(n%3===0)get('/status').then(status).catch(()=>{});
+  if(n%5===0)volPoll();
+  n++;
+  const live=Date.now()-lastOk<8000;
+  $('conn').className=live?'live':'';$('connt').textContent=live?'live':'no answer';
+}
+
+// volume: the existing helper on port 8770 (ij-extras)
+const X=`http://${location.hostname}:8770`;let drag=0,vt=0;
+function slider(id,path){const el=$(id),lab=$(id+'V');let t=0;
+  el.oninput=()=>{drag=1;lab.textContent=el.value+'%';clearTimeout(t);t=setTimeout(()=>post(),120)};
+  el.onchange=()=>{clearTimeout(t);post();setTimeout(()=>{drag=0},1500)};
+  const post=()=>fetch(X+path+'?v='+el.value,{method:'POST'}).then(r=>r.ok?r.json():null).then(d=>d&&show(d)).catch(()=>{});}
+function show(d){
+  if(d.volume!=null){$('vol').value=d.volume;$('volV').textContent=d.volume+'%'}
+  const sp=d.speaker||{},on=!!sp.connected,box=$('spkBox');
+  $('spk').disabled=!on;box.className='vol top'+(on?'':' off');
+  box.title=on?`${sp.name||'Bluetooth speaker'}: the music`:'Bluetooth speaker not connected (the music plays from the TV)';
+  if(on&&sp.volume!=null){$('spk').value=sp.volume;$('spkV').textContent=sp.volume+'%'}else if(!on)$('spkV').textContent='off';
+}
+function volPoll(){if(drag)return;get(X+'/api').then(d=>{if(!drag)show(d)}).catch(()=>{$('volV').textContent='?'})}
+slider('vol','/api/volume');slider('spk','/api/speaker');
+
+
+// theme: tap the title to switch between the plain page and the CRT tube (remembered on this device)
+// plain is the default; tapping the title switches to the CRT look and back, remembered on this device
+let theme='plain';try{theme=localStorage.getItem('ij-theme')||'plain'}catch(e){}
+if(location.hash==='#plain')theme='plain';if(location.hash==='#crt')theme='crt';
+if(theme==='crt')document.documentElement.classList.add('crt');
+document.querySelector('h1').onclick=()=>{const on=document.documentElement.classList.toggle('crt');try{localStorage.setItem('ij-theme',on?'crt':'plain')}catch(e){}};
+connect();tick();setInterval(tick,3000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+</script></body></html>
