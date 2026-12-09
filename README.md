@@ -6,19 +6,28 @@ Book at [jasperengelhardt.com/visit.html](https://jasperengelhardt.com/visit.htm
 
 *The best performance you have ever seen.*
 
-An automated, adaptive performance that runs on a Raspberry Pi hidden in the room. It
+An automated, adaptive performance that runs on a Raspberry Pi 5 hidden in the room. It
 talks with each visitor, reads them, and plays to them with images, music, voice and
 questions. A piece about dark data and custom-made intimacy.
 
+What the device does that it could not do before: a single-board computer, with no
+internet during the show, holds a ten-minute spoken conversation, sees and hears the
+room, paints its own pictures and composes its own music, all at once and all on its
+own CPU.
+
 ![A room the Pi dreamed](docs/media/stills/pi/room-pool-lilac.jpg)
 
-## Where it stands (Dec 1, 2026)
+Final project for *Small Linux Devices, Large Language Models* (PSAM 5600 B, Parsons
+School of Design, Fall 2026). Release:
+[v1.0 "Opening night"](https://github.com/Grossi-thisisforyou/read_the_room/releases/tag/v1.0).
+Course card: [mfadt/sld-fall-2026](https://github.com/mfadt/sld-fall-2026/blob/main/projects/Grossi-thisisforyou-read-the-room.md).
 
-- The show runs on the Pi in room 401 and is in rehearsal.
-- Conversation works with the small language model. The larger models are being
-  installed this week (see [models](#models)).
-- Music: three options plus a free jazz version, switchable live; the final pick is open.
-- Still to do: mount the ceiling camera, tune answer speed, final music choice.
+## Where it stands (Dec 9, 2026, opening day)
+
+- The show runs on the Pi in room 401 and opens to visitors tonight.
+- The quick voice answers every turn; the larger voice thinks along beside it.
+- Music and voice play through a speaker by cable (the Bluetooth speaker was dropped).
+- Known limits are listed under [Known behaviour](#known-behaviour).
 
 ## How a visit goes
 
@@ -42,19 +51,19 @@ One person at a time (the room counts if more come in). There is no fixed script
 
 ```
  mic ──► voice activity ─► speech to text ─┐
-                                           ├─► show engine ─┬─► TV (talk, faces, words) + voice
- camera ─► faces · expression · words ─────┘   arc · mood    ├─► projector (dream wall)
-                                                dials        └─► speaker (music)
- language models (talk, deeper voice, background mind) · painter · dream net
+                                           ├─► show engine ─┬─► TV (talk, faces, words)
+ camera ─► faces · expression · words ─────┘   arc · mood    ├─► projection (dream wall)
+                                                dials        └─► speaker (voice, music)
+ language models (quick voice, deeper voice) · painter · dream net
 ```
 
 | Part | What it is |
 |---|---|
 | Computer | Raspberry Pi 5, 16 GB, Active Cooler, 256 GB card, 3D-printed stone case |
-| Screens | Room TV on HDMI 0 (talk and voice), Optoma projector on HDMI 1 (dream wall) |
-| Camera | Insta360 X4 as USB webcam, ceiling mount pending |
+| Screens | A TV for the conversation, the room's projection for the dream wall (both HDMI) |
+| Camera | Insta360 X4 as a USB webcam |
 | Microphone | RØDE USB mic |
-| Speaker | JBL IRX108BT over Bluetooth for music; the voice plays through the TV |
+| Speaker | Fender speaker by cable through a small USB sound adapter (the Pi 5 has no headphone jack) |
 | Control | A web page on the Pi: load, heat, volumes, music switch, rehearsal dials, counts |
 
 Software: Python (asyncio, pygame, numpy) show engine, llama.cpp, stable-diffusion.cpp,
@@ -65,19 +74,79 @@ More in [the technical breakdown](docs/technical.md).
 
 All run on the Pi's CPU, offline.
 
-| Model | Job | Status |
-|---|---|---|
-| Qwen2.5-1.5B-Instruct, Q4_K_M | Quick voice: every turn of the conversation | On the Pi |
-| Qwen3-4B-Instruct-2507, Q4_K_M | Deeper voice when the talk gets complex or intimate | Being installed |
-| Qwen2.5-3B-Instruct, Q4_K_M | Fallback for the deeper voice | Being installed |
-| Qwen2.5-7B-Instruct, Q4_K_M | Background mind: thinks between turns, writes poems | Being installed, only if memory allows |
-| SmolVLM2-500M-Video-Instruct, Q8_0 | Eyes: describes what the camera sees, in words | On the Pi |
-| YuNet + MobileFaceNet expression | Finds faces (to cover them) and reads expression | On the Pi |
-| Silero VAD v6 | Hears when someone speaks | On the Pi |
-| faster-whisper base.en | Speech to text | On the Pi |
-| Piper | The room's spoken voice | On the Pi |
-| SD-Turbo + TAESD | Paints new pictures in the background | On the Pi |
-| Dream net (own) | The live, never-repeating wall image | On the Pi |
+| Model | Job |
+|---|---|
+| Qwen2.5-1.5B-Instruct, Q4_K_M | Quick voice: every turn of the conversation |
+| Qwen3-4B-Instruct-2507, Q4_K_M | Deeper voice: thinks along and feeds the quick voice |
+| Qwen2.5-3B-Instruct, Q4_K_M | Spare for the deeper voice |
+| Qwen2.5-7B-Instruct, Q4_K_M | Background mind; installed, switched off by default (memory) |
+| SmolVLM2-500M-Video-Instruct, Q8_0 | Eyes: describes what the camera sees, in words |
+| YuNet + MobileFaceNet expression | Finds faces (to cover them) and reads expression |
+| Silero VAD v6 | Hears when someone speaks |
+| faster-whisper base.en | Speech to text |
+| Piper | The room's spoken voice |
+| SD-Turbo + TAESD | Paints new pictures in the background |
+| Dream net (own) | The live, never-repeating wall image |
+
+## Run it
+
+### On a laptop (no Pi, no camera)
+
+```bash
+git clone https://github.com/Grossi-thisisforyou/read_the_room.git
+cd read_the_room/infinite_jest/pi
+pip install aiohttp pygame numpy
+python3 -m showengine --windowed --simulate --debug
+```
+
+Fake visitors walk in and out. Open http://localhost:8765/ for the control page.
+Without the language models the room falls back to quiet; the full conversation
+needs the models below.
+
+### On a Raspberry Pi 5
+
+1. Raspberry Pi OS (64-bit, Bookworm or later) on a 256 GB card; a TV and a projector on
+   the two HDMI ports; USB mic, USB webcam, USB sound adapter to a speaker.
+2. Clone this repo onto the Pi and give it internet once.
+3. `cd read_the_room/infinite_jest/pi && bash install.sh`: installs the engine and makes
+   it start at every power-on.
+4. `sudo bash ../dream/install_ai.sh`: the painter and the quick voice (reads the model
+   files from a USB stick or `~/models`).
+5. Put the Qwen `.gguf` files into `~/models`, then `sudo bash ../dream/install_minds.sh`
+   for the deeper voice (add `--mind` for the 7B).
+6. Set the sound card and screens in `~/.config/infinite-jest/engine.toml`
+   (`aplay -l` lists the cards). Check with `journalctl -u infinite-jest -f`.
+
+Honest note: the show was installed in room 401 through update kits from a Mac, not by
+following these steps from a blank card. Steps 1 to 6 are the path those kits automate;
+the hearing and seeing services (ij-room, ij-vision) still arrive only through the kits.
+See [Known behaviour](#known-behaviour).
+
+### Tests
+
+```bash
+cd infinite_jest/pi
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python3 -m pytest -q \
+  --ignore=tests/test_clock.py --ignore=tests/test_privacy_integration.py
+```
+
+On Dec 9: 183 passed, 11 failed, 5 skipped. The failures and the two ignored files are
+tests from the November version (phone and profiler) that the current show no longer
+uses.
+
+## Known behaviour
+
+- Answers take a few seconds; on a busy Pi the quick voice has measured 2 to 6 tokens
+  per second.
+- Storm pictures are new mixes of the room's own pictures, not freshly painted: the
+  painter rests during a visit to keep the talk quick.
+- The 7B background mind is off by default: with it loaded the Pi runs short of memory.
+- Remembering a returning visitor after a spoken yes is designed but not wired in.
+- English only.
+- The hearing and seeing services and some Pi settings are delivered by update kits and
+  are not yet in this repository; the [Pi README](infinite_jest/pi/README.md) still
+  describes the November version with the Nokia N900.
+- Old tests fail (see above).
 
 ## Samples
 
@@ -95,7 +164,8 @@ Pictures from the show:
 
 <img src="docs/media/stills/pi/room-lift-rose.jpg" width="48%"> <img src="docs/media/stills/pi/darkface-wall.jpg" width="48%">
 
-Older samples and stills: [docs/samples.md](docs/samples.md).
+Older samples and stills: [docs/samples.md](docs/samples.md). The room:
+[docs/room-401.md](docs/room-401.md).
 
 ## Privacy, in short
 
@@ -104,12 +174,17 @@ As in the [terms](https://jasperengelhardt.com/terms.html):
 - The piece does not look anyone up before a visit. It works only from what happens in
   the room.
 - In the room, speech is turned into text on the Pi; the sound is discarded at once.
-  What you say is kept for your visit only, unless you agree out loud to be remembered.
+  What you say is kept for your visit only.
 - The camera's view is described in words; no picture is stored. Faces are covered on
   screen. The descriptions stay on the Pi until Dec 23, 2026.
-- Only after a spoken yes does the Pi keep your first name and a face description
-  (numbers, not a picture) to know you if you come back.
 - No guest data is in this repository.
+
+## Co-authors and attribution
+
+Made by [@Grossi-thisisforyou](https://github.com/Grossi-thisisforyou) with
+**Claude Opus 5.5** and **Claude Fable 5.2** (Anthropic), through Claude Code. Every
+commit a model helped with carries a `Co-Authored-By:` trailer naming it. How the work was
+directed, and links to the working sessions: [ATTRIBUTION.md](ATTRIBUTION.md).
 
 ## More
 
@@ -121,9 +196,13 @@ As in the [terms](https://jasperengelhardt.com/terms.html):
 | [The shell](docs/shell.md) | The 3D-printed stone case |
 | [Booking](docs/booking.md) | Sign-up page and terms |
 | [References](docs/references.md) | Sources and software |
+| [Release notes](docs/release-notes-v1.0.md) | What v1.0 does, what is broken, how to run it |
 
-The code is in open pull requests (show engine: [#4](https://github.com/Grossi-thisisforyou/read_the_room/pull/4)).
 The booking page lives in [Grossi-thisisforyou/jasperengelhardt](https://github.com/Grossi-thisisforyou/jasperengelhardt).
 
-Made at Parsons School of Design, The New School, Fall 2026, in *Small Linux Devices,
-Large Language Models*. Built with the help of Claude (Anthropic).
+## License and conduct
+
+Code and documentation: [MIT](LICENSE), so other students and artists can take the
+engine apart and reuse it. Contributors follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Made at Parsons School of Design, The New School, Fall 2026.

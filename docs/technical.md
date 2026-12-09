@@ -1,6 +1,6 @@
 # Technical breakdown
 
-State as of Dec 1, 2026. Everything runs on one Raspberry Pi 5, offline during the show.
+State as of Dec 9, 2026 (opening day). Everything runs on one Raspberry Pi 5, offline during the show.
 
 ## Hardware
 
@@ -8,11 +8,11 @@ State as of Dec 1, 2026. Everything runs on one Raspberry Pi 5, offline during t
 |---|---|
 | Raspberry Pi 5, 16 GB, Active Cooler, 27 W supply | Runs the whole show |
 | 256 GB microSD card | System, code, models |
-| Room TV (HDMI 0) | Conversation, faces, words; carries the room's voice |
-| Optoma projector (HDMI 1) | The dream wall |
-| Insta360 X4 as USB webcam | Seeing the room (ceiling mount pending) |
+| TV | Conversation, faces, the room's words |
+| The room's projection system | The dream wall |
+| Insta360 X4 as USB webcam | Seeing the room |
 | RØDE USB microphone | Hearing |
-| JBL IRX108BT, Bluetooth | Music |
+| Fender speaker, by cable through a small USB sound adapter | Voice and music (the Pi 5 has no headphone jack) |
 | Stone case, 3D printed | See [the shell](shell.md) |
 | Mac | Updates over the room network; the Pi has no keyboard |
 
@@ -26,7 +26,8 @@ The Pi boots straight into the show. A watchdog restarts parts that crash.
   tendencies, not a fixed sequence. Rehearsal dials name both ends (shorter/longer,
   lighter/deeper, quiet/talkative, gentle/violent).
 - **Conversation**: voice activity, then speech to text, then the small model answers at
-  once; the larger model takes over for real questions and deeper levels. A ledger keeps
+  once, one line per turn. The larger model thinks along beside the talk and passes the
+  small one ideas for deeper turns; it never makes the visitor wait. A ledger keeps
   any sentence from being said twice.
 - **Mood**: wanders constantly, with chance and seven undertones; it drives hue,
   darkness, pace, glitch and the synthesiser.
@@ -42,9 +43,9 @@ The Pi boots straight into the show. A watchdog restarts parts that crash.
 | Model | Job | Runs as | Status |
 |---|---|---|---|
 | Qwen2.5-1.5B-Instruct, Q4_K_M (1.1 GB) | Quick voice | llama.cpp server, port 8080 | On the Pi |
-| Qwen3-4B-Instruct-2507, Q4_K_M (2.5 GB) | Deeper voice | llama.cpp server, port 8083 | Being installed |
-| Qwen2.5-3B-Instruct, Q4_K_M | Fallback if the 4B does not run | port 8083 | Being installed |
-| Qwen2.5-7B-Instruct, Q4_K_M (4.7 GB) | Background mind: thinking between turns, poems | port 8082, only if memory allows | Being installed |
+| Qwen3-4B-Instruct-2507, Q4_K_M (2.5 GB) | Deeper voice | llama.cpp server, port 8083 | On the Pi |
+| Qwen2.5-3B-Instruct, Q4_K_M | Fallback if the 4B does not run | port 8083 | On the Pi, spare |
+| Qwen2.5-7B-Instruct, Q4_K_M (4.7 GB) | Background mind: thinking between turns, poems | port 8082 | On the Pi, switched off by default (memory is tight with it) |
 | SmolVLM2-500M-Video-Instruct, Q8_0 | Describes what the camera sees, in words | llama.cpp server, port 8081 | On the Pi |
 | YuNet 2023mar | Finds faces, so they can be covered | ONNX / OpenCV | On the Pi |
 | MobileFaceNet expression (2022) | Reads facial expression | ONNX | On the Pi |
