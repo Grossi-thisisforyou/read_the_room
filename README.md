@@ -225,6 +225,15 @@ milestones and dead ends: [docs/process-log.md](docs/process-log.md).
 
 The booking page lives in [Grossi-thisisforyou/jasperengelhardt](https://github.com/Grossi-thisisforyou/jasperengelhardt).
 
+## Other work this semester
+
+INFINITE JEST (which grew out of *Read the Room*) is the main project. Alongside it:
+
+| Project | What it is | Where |
+|---|---|---|
+| **Five Dimensions** | A live performance in Isadora with a Raspberry Pi 5 and a Nokia N900: four walls of video, four family voices from the Second World War | [Grossi-thisisforyou/five-dimensions](https://github.com/Grossi-thisisforyou/five-dimensions) |
+| **Website** | jasperengelhardt.com, with the INFINITE JEST booking page and terms | [jasperengelhardt.com](https://jasperengelhardt.com) · [repo](https://github.com/Grossi-thisisforyou/jasperengelhardt) |
+
 ## License and conduct
 
 Code and documentation: [MIT](LICENSE). Chosen on purpose: the course asks for open
