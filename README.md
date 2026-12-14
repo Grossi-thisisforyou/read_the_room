@@ -6,6 +6,8 @@ Book at [jasperengelhardt.com/visit.html](https://jasperengelhardt.com/visit.htm
 
 *The best performance you have ever seen.*
 
+**Fabricated proximity, scaling intimacy.**
+
 An automated, adaptive performance that runs on a Raspberry Pi 5 hidden in the room. It
 talks with each visitor, reads them, and plays to them with images, music, voice and
 questions. A piece about dark data and custom-made intimacy.
@@ -28,6 +30,16 @@ Course card: [mfadt/sld-fall-2026](https://github.com/mfadt/sld-fall-2026/blob/m
 - The quick voice answers every turn; the larger voice thinks along beside it.
 - Music and voice play through a speaker by cable (the Bluetooth speaker was dropped).
 - Known limits are listed under [Known behaviour](#known-behaviour).
+
+## Documentation: opening, Dec 9, 2026
+
+<a href="docs/media/video/opening-audience.mp4"><img src="docs/media/video/opening-audience.jpg" width="32%"></a> <a href="docs/media/video/opening-tv-words.mp4"><img src="docs/media/video/opening-tv-words.jpg" width="32%"></a>
+
+Two phone videos from the opening in room 401 (click a still, then "View raw" to play).
+Left: the audience in front of the dream wall ([video, 17 s](docs/media/video/opening-audience.mp4)).
+Right: the TV with the room's own words, "i feel isolated here. i miss the company we
+shared before." ([video, 16 s](docs/media/video/opening-tv-words.mp4)). A few seconds in
+which a visitor's face could be seen were cut out.
 
 ## How it works
 
