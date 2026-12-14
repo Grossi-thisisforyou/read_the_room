@@ -29,6 +29,14 @@ Course card: [mfadt/sld-fall-2026](https://github.com/mfadt/sld-fall-2026/blob/m
 - Music and voice play through a speaker by cable (the Bluetooth speaker was dropped).
 - Known limits are listed under [Known behaviour](#known-behaviour).
 
+## How it works
+
+![How the room works](docs/media/diagrams/concept.svg)
+
+Diagrams of the concept, of how pictures, sound and words are made, of the mood, of the
+arc of a visit and of the technical setup, plus a screenshot of the control page:
+**[docs/how-it-works.md](docs/how-it-works.md)**.
+
 ## How a visit goes
 
 One person at a time (the room counts if more come in). There is no fixed script.
@@ -65,6 +73,8 @@ One person at a time (the room counts if more come in). There is no fixed script
 | Microphone | RØDE USB mic |
 | Speaker | Fender speaker by cable through a small USB sound adapter (the Pi 5 has no headphone jack) |
 | Control | A web page on the Pi: load, heat, volumes, music switch, rehearsal dials, counts |
+
+![The control page](docs/media/interface/control-page.jpg)
 
 Software: Python (asyncio, pygame, numpy) show engine, llama.cpp, stable-diffusion.cpp,
 ONNX Runtime, faster-whisper, Piper. Music is synthesised live in numpy, no samples.
@@ -184,13 +194,16 @@ As in the [terms](https://jasperengelhardt.com/terms.html):
 Made by [@Grossi-thisisforyou](https://github.com/Grossi-thisisforyou) with
 **Claude Opus 5.5** and **Claude Fable 5.2** (Anthropic), through Claude Code. Every
 commit a model helped with carries a `Co-Authored-By:` trailer naming it. How the work was
-directed, and links to the working sessions: [ATTRIBUTION.md](ATTRIBUTION.md).
+directed, and links to the working sessions: [ATTRIBUTION.md](ATTRIBUTION.md). Key
+milestones and dead ends: [docs/process-log.md](docs/process-log.md).
 
 ## More
 
 | | |
 |---|---|
+| [How it works](docs/how-it-works.md) | Concept, generation, mood, arc, interface, setup (diagrams) |
 | [Technical breakdown](docs/technical.md) | Hardware, software, models |
+| [Process log](docs/process-log.md) | Milestones, models, dead ends |
 | [Room 401](docs/room-401.md) | Photos, floor plan |
 | [Research](docs/research.md) | Background on personality profiling |
 | [The shell](docs/shell.md) | The 3D-printed stone case |
@@ -202,7 +215,8 @@ The booking page lives in [Grossi-thisisforyou/jasperengelhardt](https://github.
 
 ## License and conduct
 
-Code and documentation: [MIT](LICENSE), so other students and artists can take the
-engine apart and reuse it. Contributors follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Code and documentation: [MIT](LICENSE). Chosen on purpose: the course asks for open
+work, and a permissive license lets other students and artists take the engine apart
+and reuse it, in art or not, with credit. Contributors follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Made at Parsons School of Design, The New School, Fall 2026.
