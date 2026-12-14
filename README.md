@@ -4,6 +4,8 @@
 Dec 9 to Dec 22, 2026, 5 to 10 PM, closed Saturdays.**
 Book at [jasperengelhardt.com/visit.html](https://jasperengelhardt.com/visit.html).
 
+**Up again at 72 Fifth Avenue from Dec 22, 2026.**
+
 *The best performance you have ever seen.*
 
 **Fabricated proximity, scaling intimacy.**
