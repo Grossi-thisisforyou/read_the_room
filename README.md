@@ -234,6 +234,7 @@ INFINITE JEST (which grew out of *Read the Room*) is the main project. Alongside
 | Project | What it is | Where |
 |---|---|---|
 | **Five Dimensions** | A live performance in Isadora with a Raspberry Pi 5 and a Nokia N900: four walls of video, four family voices from the Second World War | [Grossi-thisisforyou/five-dimensions](https://github.com/Grossi-thisisforyou/five-dimensions) |
+| **Stillroom** | A small Mac app that composes and plays endless ambient piano music from a seed, with its own key, tempo and chords; you shape the mood, the room and the tape sound and can record to WAV | [Grossi-thisisforyou/stillroom](https://github.com/Grossi-thisisforyou/stillroom) |
 | **Website** | jasperengelhardt.com, with the INFINITE JEST booking page and terms | [jasperengelhardt.com](https://jasperengelhardt.com) · [repo](https://github.com/Grossi-thisisforyou/jasperengelhardt) |
 
 ## License and conduct
