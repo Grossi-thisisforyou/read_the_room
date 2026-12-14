@@ -5,7 +5,7 @@ the interface and the technical setup. State: Dec 9, 2026, opening day.
 
 ## The concept
 
-A room that talks with you, reads you and plays to you, made by a machine the size of a
+**Fabricated proximity, scaling intimacy.** A room that talks with you, reads you and plays to you, made by a machine the size of a
 deck of cards. It is a piece about dark data and custom-made intimacy: the warmth you
 feel is built from what the room picks up about you, in plain sight.
 
@@ -111,5 +111,8 @@ way twice). On GitHub click a file, then "View raw" to play.
 **Rooms the Pi dreamed**:
 
 <img src="media/stills/pi/room-pool-lilac.jpg" width="32%"> <img src="media/stills/pi/room-lift-rose.jpg" width="32%"> <img src="media/stills/pi/darkface-wall.jpg" width="32%">
+
+**The room at its opening**, Dec 9, 2026: [the audience before the dream wall](media/video/opening-audience.mp4)
+and [the TV with the room's words](media/video/opening-tv-words.mp4).
 
 Earlier music and stills from November: [samples.md](samples.md).
